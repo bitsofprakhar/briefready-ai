@@ -1,0 +1,111 @@
+{
+  "key": "ai_application",
+  "name": "AI application",
+  "description": "Product whose core value depends on AI: chatbots, assistants, document analysis, generation or recommendations.",
+  "applicability": ["ai", "artificial intelligence", "chatbot", "chat bot", "gpt", "gemini", "llm", "machine learning", "ml", "openai", "claude", "assistant", "ai agent", "rag", "document analysis", "summarise", "summarize", "recommendation engine", "computer vision", "ocr", "voice assistant", "nlp"],
+  "decisions": [
+    {
+      "key": "ai_use_cases",
+      "title": "AI tasks and user outcomes",
+      "category": "functional",
+      "priority": "blocker",
+      "description": "Exactly which tasks the AI performs, what the user gives it and what the user receives.",
+      "why_it_matters": "AI scope is defined by inputs, outputs and quality expectations; 'an AI chatbot' alone is not estimable.",
+      "question": "What exactly should the AI do — list each task (e.g. answer questions from documents, generate summaries, classify tickets), what goes in, and what the user should get out?",
+      "match_keywords": ["chatbot", "chat", "answer", "generate", "summarise", "summarize", "summary", "analyse", "analyze", "extract", "classify", "recommend", "translate", "transcribe", "detect", "assistant", "agent"]
+    },
+    {
+      "key": "ai_provider",
+      "title": "AI model and provider",
+      "category": "technical",
+      "priority": "high",
+      "description": "Which AI provider/model is used, who owns the API account, and whether the provider is fixed or flexible.",
+      "why_it_matters": "Model choice affects quality, cost per request, privacy and data residency; API usage is billed to an account.",
+      "question": "Do you have a preferred AI provider or model (e.g. OpenAI, Google Gemini, Claude, or an open-source model), and whose API account will pay for usage?",
+      "match_keywords": ["openai", "gpt", "gemini", "claude", "anthropic", "llm", "model", "llama", "mistral", "hugging face", "ollama", "api"]
+    },
+    {
+      "key": "knowledge_data",
+      "title": "Knowledge sources and data access",
+      "category": "functional",
+      "priority": "blocker",
+      "depends_on": ["ai_use_cases"],
+      "description": "What data the AI uses (documents, website, database, user uploads), who supplies it and how it is kept current.",
+      "why_it_matters": "RAG and data pipelines are usually the largest part of an AI build; the source and format decide the architecture.",
+      "question": "What data should the AI use to answer or act — uploaded documents, your website, a database or an API — who will provide it, and how often does it change?",
+      "match_keywords": ["document", "documents", "pdf", "knowledge base", "data", "dataset", "website", "upload", "files", "database", "rag", "vector", "training data", "crawl", "faq"]
+    },
+    {
+      "key": "accuracy_fallback",
+      "title": "Accuracy expectations and failure handling",
+      "category": "non_functional",
+      "priority": "high",
+      "description": "How accurate the AI must be, what happens when it is unsure or wrong, and whether humans review outputs.",
+      "why_it_matters": "AI outputs are probabilistic; agreeing on accuracy, escalation to humans and disclaimers prevents disputes.",
+      "question": "How accurate must the AI be, what should it do when unsure (say so, hand off to a human, show sources), and will a human review its outputs?",
+      "match_keywords": ["accuracy", "accurate", "hallucination", "human", "review", "fallback", "escalate", "confidence", "sources", "citations", "moderation"]
+    },
+    {
+      "key": "data_privacy_ai",
+      "title": "Data privacy and AI usage limits",
+      "category": "legal_compliance",
+      "priority": "high",
+      "description": "What user data may be sent to the AI provider, retention rules and compliance obligations.",
+      "why_it_matters": "Sending personal or confidential data to third-party models has legal implications (GDPR, DPDP Act) and may require provider settings.",
+      "question": "Will the AI process personal, health or financial data, and are there rules on what may be sent to the AI provider or how long it is stored?",
+      "match_keywords": ["privacy", "gdpr", "personal data", "confidential", "hipaa", "dpdp", "retention", "sensitive", "medical", "health", "financial", "compliance", "security"]
+    },
+    {
+      "key": "cost_limits",
+      "title": "Usage limits and AI cost ceiling",
+      "category": "commerce",
+      "priority": "high",
+      "description": "Expected number of users/requests and the monthly budget for AI API usage.",
+      "why_it_matters": "AI costs scale with usage; without limits a single heavy user can exhaust the budget.",
+      "question": "How many users and AI requests do you expect per day, and what monthly budget for AI API usage is acceptable (with per-user limits if needed)?",
+      "match_keywords": ["cost", "budget", "usage", "requests", "tokens", "rate limit", "limits", "quota", "users", "free tier"]
+    },
+    {
+      "key": "interface",
+      "title": "User interface and channels",
+      "category": "design",
+      "priority": "high",
+      "description": "Where users interact with the AI: web app, website widget, WhatsApp, mobile app or internal tool.",
+      "why_it_matters": "The channel (web chat, WhatsApp bot, embedded widget) determines integration work, authentication and UI effort.",
+      "question": "Where will users interact with the AI — a web app, a chat widget on your website, WhatsApp, a mobile app or an internal tool?",
+      "match_keywords": ["chatbot", "widget", "whatsapp", "web app", "website", "mobile app", "telegram", "slack", "messenger", "voice", "interface", "dashboard", "portal"]
+    },
+    {
+      "key": "auth_accounts",
+      "title": "User accounts and access control",
+      "category": "authentication",
+      "priority": "medium",
+      "description": "Whether users need accounts, roles or anonymous access and how usage is tracked per user.",
+      "why_it_matters": "Accounts are needed for personalisation, history and rate limits per user.",
+      "question": "Do users need accounts and logins (for history, saved work or usage limits), or should the AI be usable anonymously?",
+      "match_keywords": ["login", "account", "accounts", "signup", "sign up", "register", "auth", "role", "admin", "anonymous"]
+    },
+    {
+      "key": "admin_monitoring",
+      "title": "Admin panel, logs and monitoring",
+      "category": "admin",
+      "priority": "medium",
+      "description": "What admins need to view or control: conversations, usage, flagged outputs, knowledge updates, costs.",
+      "why_it_matters": "Operating an AI product requires visibility into usage, cost and quality problems.",
+      "question": "What should administrators be able to see or control — conversations, usage and cost dashboards, flagged outputs, knowledge-base updates?",
+      "match_keywords": ["admin", "dashboard", "monitoring", "logs", "analytics", "moderation", "flagged", "usage", "reports", "control"]
+    }
+  ],
+  "recommendations": [
+    {"key": "eval_suite", "title": "AI evaluation and regression tests", "description": "A test set of real questions with expected answers to catch quality regressions.", "rationale": "Strongly recommended for any AI feature before launch.", "priority": "medium", "applies_when": null, "match_keywords": ["test", "evaluation", "quality", "testing"]},
+    {"key": "feedback_loop", "title": "User feedback (thumbs up/down)", "description": "Let users rate AI responses to find weak answers.", "rationale": "Low effort, high value for improving quality.", "priority": "medium", "applies_when": null, "match_keywords": ["feedback", "rating", "thumbs"]},
+    {"key": "citations", "title": "Source citations in answers", "description": "Show which document or passage each answer came from.", "rationale": "Builds trust in AI answers; optional.", "priority": "medium", "applies_when": {"any_keywords": ["document", "documents", "knowledge", "rag", "pdf", "faq", "policy"]}, "match_keywords": ["citation", "citations", "sources", "references"]},
+    {"key": "analytics", "title": "Product analytics", "description": "Track usage, retention and popular tasks.", "rationale": "Useful after launch.", "priority": "medium", "applies_when": null, "match_keywords": ["analytics", "tracking"]}
+  ],
+  "priority_rules": [
+    {"decision": "knowledge_data", "priority": "blocker", "when_confirmed_any": ["document", "documents", "knowledge base", "pdf", "data", "rag", "upload"]},
+    {"decision": "cost_limits", "priority": "blocker", "when_confirmed_any": ["users", "public", "customers", "free", "launch", "scale"]},
+    {"decision": "data_privacy_ai", "priority": "blocker", "when_confirmed_any": ["customer data", "personal data", "health", "medical", "financial", "documents", "confidential"]},
+    {"decision": "ai_provider", "priority": "high", "when_confirmed_any": ["gpt", "openai", "gemini", "claude", "model", "llm"]}
+  ]
+}

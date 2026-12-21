@@ -1,0 +1,167 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-paper text-ink font-sans;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: #0e6f6633;
+  }
+  :focus-visible {
+    outline: 2px solid #0e6f66;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-paper transition
+      hover:bg-teal-deep focus-visible:outline-teal disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-paper-raised px-3.5 py-2 text-sm font-medium text-ink transition
+      hover:border-line-strong hover:bg-paper focus-visible:outline-teal disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-muted transition hover:bg-paper-sunk hover:text-ink;
+  }
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted;
+  }
+  .paper-card {
+    @apply rounded-xl2 border border-line bg-paper-raised shadow-sheet;
+  }
+  .rule-label {
+    @apply flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted;
+  }
+  .rule-label::after {
+    content: "";
+    @apply h-px flex-1 bg-line;
+  }
+}
+
+/* Evidence highlight treatments on the original request */
+mark.ev-hl {
+  background: transparent;
+  color: inherit;
+  border-radius: 3px;
+  padding: 1px 0;
+  cursor: pointer;
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+mark.ev-confirmed {
+  background: linear-gradient(transparent 58%, #0e6f662e 58%);
+  border-bottom: 1.5px solid #0e6f66;
+}
+mark.ev-confirmed.is-active {
+  background: #0e6f6626;
+  box-shadow: 0 0 0 2px #0e6f6633;
+}
+mark.ev-unclear {
+  background: linear-gradient(transparent 58%, #9a5b1229 58%);
+  border-bottom: 1.5px dashed #9a5b12;
+}
+mark.ev-unclear.is-active {
+  background: #9a5b1224;
+  box-shadow: 0 0 0 2px #9a5b1230;
+}
+mark.ev-contradiction {
+  background: linear-gradient(transparent 55%, #a23a2c2e 55%);
+  border-bottom: 1.5px wavy #a23a2c;
+}
+mark.ev-contradiction.is-active {
+  background: #a23a2c22;
+  box-shadow: 0 0 0 2px #a23a2c33;
+}
+mark.ev-exclusion {
+  background: repeating-linear-gradient(135deg, transparent 0 4px, #66708020 4px 6px);
+  border-bottom: 1.5px solid #667080;
+  text-decoration: line-through;
+  text-decoration-color: #66708080;
+}
+mark.ev-exclusion.is-active {
+  background-color: #66708026;
+}
+
+/* Document preview typography */
+.brief-doc {
+  @apply text-[14.5px] leading-relaxed text-ink-soft;
+}
+.brief-doc h1 {
+  @apply font-display text-[30px] leading-tight text-ink mb-3 mt-1;
+}
+.brief-doc h2 {
+  @apply font-display text-[19px] text-ink mt-8 mb-3 pb-1.5 border-b border-line;
+}
+.brief-doc h3 {
+  @apply text-[14px] font-semibold text-ink mt-5 mb-1.5;
+}
+.brief-doc p {
+  @apply my-2.5;
+}
+.brief-doc ul,
+.brief-doc ol {
+  @apply my-2.5 pl-5 space-y-1.5;
+}
+.brief-doc ul {
+  @apply list-disc marker:text-ink-faint;
+}
+.brief-doc ol {
+  @apply list-decimal marker:text-ink-faint;
+}
+.brief-doc li > ul,
+.brief-doc li > p {
+  @apply my-1;
+}
+.brief-doc blockquote {
+  @apply border-l-2 border-teal/50 pl-3 my-2 text-ink-soft italic;
+}
+.brief-doc strong {
+  @apply text-ink font-semibold;
+}
+.brief-doc em {
+  @apply text-ink-muted;
+}
+.brief-doc hr {
+  @apply my-7 border-line;
+}
+.brief-doc code {
+  @apply font-mono text-[12.5px] bg-paper-sunk px-1 py-0.5 rounded;
+}
+.brief-doc input[type="checkbox"] {
+  @apply mr-1.5 accent-teal;
+}
+
+/* Thin scrollbars for workspace panels */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #c9c1b1 transparent;
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #d3ccbd;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

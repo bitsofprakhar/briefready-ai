@@ -1,0 +1,6 @@
+# Normalise line endings so Linux (EC2 / Docker) gets LF files
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.ico binary

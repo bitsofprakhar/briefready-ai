@@ -1,0 +1,558 @@
+import { ArrowRight, Copy, Check, MessageCircleQuestion, ShieldAlert, ListChecks, CircleDot, Info, TriangleAlert } from "lucide-react";
+import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import type { AnalysisResponse, Contradiction, EvidenceSpan, MissingDecision, Requirement } from "../types/analysis";
+import { useCopy } from "../hooks/useCopy";
+import { CATEGORY_LABEL, QUESTION_KIND_LABEL, formatBudget, formatQuestionsForCopy, formatTimeline } from "../utils/format";
+import { EvidenceViewer, type HighlightKind } from "./EvidenceViewer";
+import { PriorityChip } from "./PriorityChip";
+import { RequirementCard } from "./RequirementCard";
+
+interface Props {
+  result: AnalysisResponse;
+  onOpenBrief: () => void;
+  onNewRequest: () => void;
+}
+
+export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest }: Props) {
+  const [activeKind, setActiveKind] = useState<HighlightKind | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<EvidenceSpan | null>(null);
+  const [openContradictions, setOpenContradictions] = useState<Set<string>>(new Set());
+
+  const confirmed = result.confirmed_requirements;
+  const unclear = result.unclear_requirements;
+  const missing = result.missing_decisions;
+  const contradictions = result.contradictions;
+  const questions = result.questions;
+
+  const selectRequirement = (r: Requirement, kind: "confirmed" | "unclear") => {
+    if (activeId === r.id) {
+      setActiveId(null);
+      setActiveKind(null);
+      setScrollTarget(null);
+      return;
+    }
+    setActiveId(r.id);
+    setActiveKind(kind);
+    setScrollTarget(r.evidence[0] ?? null);
+  };
+
+  const selectContradiction = (c: Contradiction) => {
+    setActiveId(c.id);
+    setActiveKind("contradiction");
+    setScrollTarget(c.evidence_a ?? null);
+    setOpenContradictions((prev) => new Set(prev).add(c.id));
+  };
+
+  const selectMissing = (m: MissingDecision) => {
+    // Missing decisions have no evidence. Never fabricate a highlight — instead clear any active
+    // highlight and scroll to the Decision Centre, which lists the question for this decision.
+    setActiveId(m.id);
+    setActiveKind(null);
+    setScrollTarget(null);
+    document.getElementById("decision-centre")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const blockerCount = questions.filter((q) => q.priority === "blocker").length;
+  const highCount = questions.filter((q) => q.priority === "high").length;
+  const mediumCount = questions.filter((q) => q.priority === "medium").length;
+  const errorWarnings = result.validation_warnings.filter((w) => w.severity === "error");
+  const otherWarnings = result.validation_warnings.filter((w) => w.severity !== "error");
+
+  return (
+    <div className="mx-auto max-w-page px-4 pb-24 pt-6 sm:px-6 lg:px-10">
+      {/* Project header */}
+      <motion.section
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="mb-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-3xl">
+            <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-muted">
+              <span className="eyebrow !tracking-[0.14em]">Analysis workspace</span>
+              <span aria-hidden="true">·</span>
+              <span>{result.project.template_name || result.project.project_type_label}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-[11px]">{result.request_id}</span>
+            </div>
+            <h1 className="font-display text-[30px] font-medium leading-tight tracking-tight text-ink sm:text-[36px]">
+              {result.project.title}
+            </h1>
+            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-ink-soft">
+              {result.project.objective || result.project.summary}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-ghost" onClick={onNewRequest}>
+              Analyse another
+            </button>
+            <button type="button" className="btn-primary" onClick={onOpenBrief}>
+              Open brief editor
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Facts band — plain language, no numeric status cards */}
+        <dl className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+          <Fact label="Budget" value={formatBudget(result)} sub={result.budget.source_quote} tone={result.budget.mentioned ? "normal" : "missing"} />
+          <Fact label="Timeline" value={formatTimeline(result)} sub={result.timeline.source_quote} tone={result.timeline.mentioned ? "normal" : "missing"} />
+          <Fact
+            label="Confirmed scope"
+            value={confirmed.length === 0 ? "Nothing confirmed yet" : `${confirmed.length} requirement${confirmed.length === 1 ? "" : "s"}`}
+            sub={confirmed.length === 0 ? "Resolve the questions below first" : "Each backed by an exact quote"}
+            tone={confirmed.length === 0 ? "missing" : "good"}
+          />
+          <Fact
+            label="Open decisions"
+            value={questions.length === 0 ? "No open questions" : `${questions.length} question${questions.length === 1 ? "" : "s"}`}
+            sub={blockerCount > 0 ? `${blockerCount} blocker${blockerCount === 1 ? "" : "s"} must be answered first` : `${highCount} high · ${mediumCount} medium`}
+            tone={blockerCount > 0 ? "alert" : "normal"}
+          />
+        </dl>
+      </motion.section>
+
+      {/* Warnings */}
+      {(errorWarnings.length > 0 || otherWarnings.length > 0) && (
+        <section className="mb-5 space-y-2" aria-label="Validation notes">
+          {errorWarnings.map((w, i) => (
+            <div key={`e-${i}`} className="flex items-start gap-2 rounded-lg border border-brick-line bg-brick-soft px-3 py-2 text-[12.5px] text-brick">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold">Validation rejected an AI claim.</strong> {w.message}
+              </span>
+            </div>
+          ))}
+          {otherWarnings.length > 0 && (
+            <details className="group rounded-lg border border-line bg-paper-raised px-3 py-2 text-[12.5px] text-ink-soft">
+              <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-ink">
+                <Info className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                {otherWarnings.length} validation note{otherWarnings.length === 1 ? "" : "s"} — what the checks adjusted
+                <span className="ml-auto text-[11px] text-ink-muted group-open:hidden">show</span>
+              </summary>
+              <ul className="mt-2 space-y-1.5 border-t border-line pt-2">
+                {otherWarnings.map((w, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <CircleDot className="mt-1 h-2.5 w-2.5 shrink-0 text-ink-faint" aria-hidden="true" />
+                    <span>{w.message}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      {/* Split panel */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left: evidence */}
+        <section className="paper-card overflow-hidden lg:col-span-5 xl:col-span-5" aria-label="Original request with evidence">
+          <div className="lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-96px)]">
+            <EvidenceViewer
+              result={result}
+              activeKind={activeKind}
+              activeId={activeId}
+              scrollTarget={scrollTarget}
+              onSelect={(kind, id) => {
+                setActiveKind(kind);
+                setActiveId(id);
+                const req = [...confirmed, ...unclear].find((r) => r.id === id);
+                if (req) setScrollTarget(req.evidence[0] ?? null);
+                else if (kind === "contradiction") {
+                  const c = contradictions.find((x) => x.id === id);
+                  setScrollTarget(c?.evidence_a ?? null);
+                } else {
+                  setScrollTarget(null);
+                }
+                // Bring the matching card into view on the right when a highlight is clicked
+                requestAnimationFrame(() => {
+                  const el = document.getElementById(`req-${id}`) ?? document.getElementById(`con-${id}`);
+                  el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                });
+              }}
+            />
+          </div>
+        </section>
+
+        {/* Right: three separate classification sections */}
+        <div className="space-y-6 lg:col-span-7">
+          {/* Contradictions band (only when relevant) */}
+          {contradictions.length > 0 && (
+            <section aria-labelledby="sec-contradictions" className="rounded-xl2 border border-brick-line bg-brick-soft/60 p-4 sm:p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <ShieldAlert className="h-[18px] w-[18px] text-brick" aria-hidden="true" />
+                <h2 id="sec-contradictions" className="font-display text-[19px] text-ink">
+                  Contradictions in the request
+                </h2>
+                <span className="ml-auto text-[11.5px] text-brick">{contradictions.length} found</span>
+              </div>
+              <div className="space-y-3">
+                {contradictions.map((c) => {
+                  const open = openContradictions.has(c.id) || activeId === c.id;
+                  return (
+                    <article
+                      key={c.id}
+                      id={`con-${c.id}`}
+                      className={`rounded-xl border bg-paper-raised transition ${activeId === c.id ? "border-brick shadow-lift" : "border-brick-line/70"}`}
+                    >
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left"
+                        onClick={() => selectContradiction(c)}
+                        aria-pressed={activeId === c.id}
+                      >
+                        <PriorityChip priority={c.severity} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[14px] font-semibold text-ink">{c.title}</span>
+                          <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-soft">{c.description}</span>
+                        </span>
+                        <span className="mt-0.5 shrink-0 text-[11px] text-ink-muted">{c.detected_by === "rules" ? "Rule check" : "AI + verified"}</span>
+                      </button>
+                      <div className="grid gap-2 px-4 pb-3 sm:grid-cols-2">
+                        <QuoteBox label="Statement A" text={c.quote_a} tone="brick" active={activeId === c.id} />
+                        <QuoteBox label="Statement B" text={c.quote_b} tone="brick" active={activeId === c.id} />
+                      </div>
+                      {open && (
+                        <p className="border-t border-brick-line/60 px-4 py-2.5 text-[12px] leading-relaxed text-ink-soft">
+                          Both statements were located in the original request. Until the client chooses one, any requirement built on either
+                          statement stays out of confirmed scope. The Decision Centre below contains a specific question for this conflict.
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* 1. Confirmed scope */}
+          <section aria-labelledby="sec-confirmed">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id="sec-confirmed" className="font-display text-[21px] text-ink">
+                Confirmed scope
+              </h2>
+              <span className="text-[12px] text-ink-muted">
+                {confirmed.length} requirement{confirmed.length === 1 ? "" : "s"} · explicitly stated and verified
+              </span>
+            </div>
+            {confirmed.length === 0 ? (
+              <EmptyNote
+                title="Nothing can be confirmed yet"
+                body="The request is either too vague or its statements conflict. Everything below needs a decision from the client before it becomes agreed scope."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {confirmed.map((r, i) => (
+                  <RequirementCard
+                    key={r.id}
+                    requirement={r}
+                    variant="confirmed"
+                    index={i}
+                    active={activeId === r.id}
+                    onSelect={() => selectRequirement(r, "confirmed")}
+                    onFocusEvidence={(span) => {
+                      setActiveId(r.id);
+                      setActiveKind("confirmed");
+                      setScrollTarget(span);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 2. Needs clarification */}
+          <section aria-labelledby="sec-unclear">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id="sec-unclear" className="font-display text-[21px] text-ink">
+                Needs clarification
+              </h2>
+              <span className="text-[12px] text-ink-muted">
+                {unclear.length} item{unclear.length === 1 ? "" : "s"} · not agreed scope until resolved
+              </span>
+            </div>
+            {unclear.length === 0 ? (
+              <EmptyNote title="No unclear items" body="Every requirement the AI proposed passed the evidence and interpretation checks." />
+            ) : (
+              <div className="space-y-2.5">
+                {unclear.map((r, i) => (
+                  <RequirementCard
+                    key={r.id}
+                    requirement={r}
+                    variant="unclear"
+                    index={i}
+                    active={activeId === r.id}
+                    onSelect={() => selectRequirement(r, "unclear")}
+                    onFocusEvidence={(span) => {
+                      setActiveId(r.id);
+                      setActiveKind("unclear");
+                      setScrollTarget(span);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 3. Missing decisions */}
+          <section aria-labelledby="sec-missing">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 id="sec-missing" className="font-display text-[21px] text-ink">
+                Missing decisions
+              </h2>
+              <span className="text-[12px] text-ink-muted">
+                {missing.length} decision{missing.length === 1 ? "" : "s"} the {result.project.template_name || "project"} brief still needs
+              </span>
+            </div>
+            {missing.length === 0 ? (
+              <EmptyNote title="No standard decisions are missing" body="The request covers every decision the template expects for this project type." />
+            ) : (
+              <div className="space-y-2.5">
+                {missing.map((m) => {
+                  const active = activeId === m.id;
+                  return (
+                    <article
+                      key={m.id}
+                      id={`missing-${m.id}`}
+                      className={`rounded-xl border bg-paper-raised transition ${active ? "border-amber shadow-lift" : "border-line hover:border-line-strong"}`}
+                    >
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left"
+                        onClick={() => selectMissing(m)}
+                        aria-pressed={active}
+                      >
+                        <PriorityChip priority={m.priority} className="mt-0.5" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="font-mono text-[11px] text-ink-faint">{m.id}</span>
+                            <span className="text-[14.5px] font-semibold text-ink">{m.title}</span>
+                            <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
+                              {CATEGORY_LABEL[m.category] ?? m.category}
+                            </span>
+                          </span>
+                          <span className="mt-1 block text-[13.5px] leading-relaxed text-ink-soft">{m.description}</span>
+                          <span className="mt-1.5 block text-[12.5px] leading-relaxed text-ink-muted">
+                            <span className="font-medium text-ink-soft">Why it matters: </span>
+                            {m.why_it_matters}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="px-4 pb-3 pl-[60px]">
+                        <p className="text-[12px] leading-relaxed text-ink-muted">
+                          <span className="font-medium text-ink-soft">Question for the client: </span>
+                          {m.suggested_question}
+                        </p>
+                        {m.source === "validation" && (
+                          <p className="mt-1 text-[11px] text-ink-faint">Detected by deterministic validation — the request never mentions this.</p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {/* Decision centre */}
+      <DecisionCentre result={result} onSelect={selectRequirement} highlightMissing={activeId} />
+
+      {/* Footer actions */}
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+        <p className="max-w-xl text-[12.5px] leading-relaxed text-ink-muted">
+          Reviewed the analysis? Open the brief editor to adjust the wording, tick deliverables and copy a clean version for your client.
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className="btn-ghost" onClick={onNewRequest}>
+            Analyse another request
+          </button>
+          <button type="button" className="btn-primary" onClick={onOpenBrief}>
+            Open brief editor <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ subcomponents */
+
+function Fact({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: "normal" | "good" | "missing" | "alert" }) {
+  const toneCls = {
+    normal: "text-ink",
+    good: "text-teal-deep",
+    missing: "text-amber",
+    alert: "text-brick",
+  }[tone];
+  return (
+    <div className="bg-paper-raised px-4 py-3.5">
+      <dt className="eyebrow">{label}</dt>
+      <dd className={`mt-1 text-[15px] font-medium leading-snug ${toneCls}`}>{value}</dd>
+      {sub && <dd className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-ink-muted">“{sub.length > 110 ? sub.slice(0, 107) + "…" : sub}”</dd>}
+    </div>
+  );
+}
+
+function QuoteBox({ label, text, tone, active }: { label: string; text: string; tone: "brick"; active: boolean }) {
+  return (
+    <div className={`rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed ${active ? "border-brick/60 bg-brick-soft/70 text-ink" : "border-line bg-paper text-ink-soft"}`}>
+      <div className="eyebrow mb-0.5 !text-[10px]">{label}</div>
+      <span className={tone === "brick" ? "text-ink" : ""}>“{text}”</span>
+    </div>
+  );
+}
+
+function EmptyNote({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-5">
+      <p className="text-[14px] font-medium text-ink">{title}</p>
+      <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-ink-muted">{body}</p>
+    </div>
+  );
+}
+
+interface DecisionProps {
+  result: AnalysisResponse;
+  onSelect: (r: Requirement, kind: "confirmed" | "unclear") => void;
+  highlightMissing: string | null;
+}
+
+const DecisionCentre = (() => {
+  return function DecisionCentreInner({ result, onSelect, highlightMissing }: DecisionProps) {
+    const questions = result.questions;
+    const { copied, failed, copy } = useCopy();
+    const grouped = useMemo(
+      () => ({
+        blocker: questions.filter((q) => q.priority === "blocker"),
+        high: questions.filter((q) => q.priority === "high"),
+        medium: questions.filter((q) => q.priority === "medium"),
+      }),
+      [questions],
+    );
+
+    const copyQuestions = () => {
+      void copy(formatQuestionsForCopy(questions, result.project.title));
+    };
+
+    const reqById = (id: string) => [...result.confirmed_requirements, ...result.unclear_requirements].find((r) => r.id === id);
+
+    return (
+      <section id="decision-centre" className="mt-10 scroll-mt-20" aria-labelledby="sec-decisions">
+        <div className="paper-card overflow-hidden">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+            <div>
+              <div className="eyebrow mb-1">Decision centre</div>
+              <h2 id="sec-decisions" className="font-display text-[24px] leading-tight text-ink">
+                Questions to ask before you quote
+              </h2>
+              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+                Ranked by what blocks the scope. Each question is tied to a specific ambiguity, contradiction or missing decision — not a
+                generic request for “more details”.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-3 text-[11.5px] text-ink-muted sm:flex">
+                {grouped.blocker.length > 0 && <span className="text-brick">{grouped.blocker.length} blocker</span>}
+                {grouped.high.length > 0 && <span className="text-amber">{grouped.high.length} high</span>}
+                {grouped.medium.length > 0 && <span>{grouped.medium.length} medium</span>}
+              </div>
+              <button type="button" className="btn-ghost" onClick={copyQuestions} disabled={questions.length === 0} data-testid="copy-questions">
+                {copied ? <Check className="h-4 w-4 text-teal" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                {copied ? "Copied questions" : "Copy questions"}
+              </button>
+            </div>
+          </div>
+
+          {failed && (
+            <p className="border-b border-brick-line bg-brick-soft px-6 py-2 text-[12.5px] text-brick">
+              Your browser blocked clipboard access. Select the text of a question below and copy it manually.
+            </p>
+          )}
+
+          {questions.length === 0 ? (
+            <div className="px-6 py-8">
+              <MessageCircleQuestion className="mb-2 h-5 w-5 text-teal" aria-hidden="true" />
+              <p className="text-[14px] font-medium text-ink">No blocking questions</p>
+              <p className="mt-1 text-[13px] text-ink-muted">
+                The request was specific enough that no clarification questions were generated. You can still edit the brief to add your own
+                notes.
+              </p>
+            </div>
+          ) : (
+            <ol className="divide-y divide-line">
+              {questions.map((q, idx) => {
+                const linkedReqs = q.related_requirement_ids.map(reqById).filter(Boolean) as Requirement[];
+                const isLinkedMissing = highlightMissing && (q.related_decision_id === highlightMissing || q.id === highlightMissing);
+                return (
+                  <li key={q.id} className={`px-5 py-4 sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : ""}`} data-testid={`question-${q.id}`}>
+                    <div className="flex items-start gap-3">
+                      <span className="mt-0.5 w-6 shrink-0 font-mono text-[12px] text-ink-faint">{String(idx + 1).padStart(2, "0")}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-1 flex flex-wrap items-center gap-2">
+                          <PriorityChip priority={q.priority} />
+                          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-muted">{QUESTION_KIND_LABEL[q.kind]}</span>
+                        </div>
+                        <p className="text-[15px] font-medium leading-snug text-ink">{q.question}</p>
+                        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">
+                          <span className="font-medium text-ink-soft">Why it matters: </span>
+                          {q.why_it_matters}
+                        </p>
+                        {(linkedReqs.length > 0 || q.source_quotes.length > 0) && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {linkedReqs.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11.5px] font-medium text-ink-soft transition hover:border-teal hover:text-teal-deep"
+                                onClick={() => onSelect(r, r.final_classification === "confirmed" ? "confirmed" : "unclear")}
+                              >
+                                {r.id} · {r.title}
+                              </button>
+                            ))}
+                            {q.source_quotes.slice(0, 1).map((sq, i) => (
+                              <span key={i} className="max-w-full truncate rounded-md bg-paper-sunk px-2 py-0.5 text-[11.5px] italic text-ink-muted" title={sq}>
+                                “{sq.length > 90 ? sq.slice(0, 87) + "…" : sq}”
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {/* Optional recommendations — explicitly outside scope */}
+          {result.recommendations.length > 0 && (
+            <div className="border-t border-line bg-paper px-5 py-4 sm:px-6">
+              <div className="mb-2 flex items-center gap-2">
+                <ListChecks className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+                <h3 className="text-[13px] font-semibold text-ink">Optional recommendations — not included in scope</h3>
+              </div>
+              <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+                {result.recommendations.map((rec) => (
+                  <li key={rec.id} className="text-[12.5px] leading-relaxed text-ink-soft">
+                    <span className="font-medium text-ink">{rec.title}</span> — {rec.description} <span className="text-ink-muted">{rec.rationale}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11.5px] text-ink-faint">
+                <TriangleAlert className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                These come from the {result.project.template_name || "project"} template. They are suggestions only and are never added to confirmed deliverables.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  };
+})();
+
+export { DecisionCentre };

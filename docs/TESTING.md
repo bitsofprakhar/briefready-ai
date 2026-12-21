@@ -1,0 +1,259 @@
+# Testing & Quality Assurance
+
+All results below are from actual local runs on this machine (Windows 11, Python 3.12.6, Node 26.2, npm 11.13,
+Docker 29.9.3). Nothing in this document is estimated.
+
+## Summary
+
+| Check | Command | Actual result |
+| --- | --- | --- |
+| Backend tests | `cd backend && .venv/Scripts/python -m pytest` | **138 passed, 0 skipped** (includes the 4 live Gemini tests, run with a real key) |
+| Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
+| Frontend tests | `cd frontend && npm test` | **27 passed** in 4 files |
+| Frontend type-check | `cd frontend && npm run typecheck` | clean |
+| Frontend lint | `cd frontend && npm run lint` | clean |
+| Frontend production build | `cd frontend && npm run build` | built (`dist/`), main JS ≈ 508 kB / 158 kB gzip, CSS ≈ 29 kB / 6 kB gzip |
+| Docker production stack | `docker compose up -d --build` | both images built; `backend` healthy, `web` healthy |
+| Production routing via Caddy | `curl http://localhost/` and `/api/health` | `200` HTML; `{"status":"ok",…}` JSON; `/api/analyze` with short text → structured `422`; security headers present; port 8000 not reachable from host |
+| Live Gemini tests | `cd backend && .venv/Scripts/python -m pytest tests/test_live_gemini.py -v` | **4 passed** (~17s total, `gemini-2.5-flash`, 1 attempt each) |
+| 12 real-world requests, live Gemini | `cd backend && .venv/Scripts/python ../scripts/eval_real.py` | all 12 completed; 14 bugs found and fixed, then re-verified — see [Live AI verification](#live-ai-verification-real-gemini) |
+| Live browser E2E (Playwright + Chrome → Vite → FastAPI → Gemini) | `node scripts/e2e_live.mjs http://localhost:5173` | **27/27 checks passed** |
+
+> Live Gemini has been exercised with a real key. Model output varies slightly between runs, so the deterministic
+> safeguards are regression-tested against the cases observed. See [Live AI verification](#live-ai-verification-real-gemini).
+
+---
+
+## Backend tests (pytest)
+
+### `tests/test_input_processor.py` — Phase 2 (8 tests)
+Empty / too-short / oversized rejection; original preserved and normalised separately; masking of emails, phone
+numbers, credentials, API keys; ordinary text untouched by masking; injection signals detected and delimiter
+breakouts neutralised; plain text produces no injection signals.
+
+### `tests/test_validation_engine.py` — Phase 4 (35 tests)
+Controlled `ExtractionResult` fixtures are passed through the real `validate_extraction`:
+
+- **Evidence:** exact quote verified with character positions; fabricated quote rejected and never confirmed;
+  AI-proposed `confirmed` without a quote downgraded; partial quote highlights only the verified fragment;
+  whitespace/case-normalised quote verified; `[EMAIL_1]` placeholder restored to the original email in evidence;
+  `locate_quote` does not snap unrelated text.
+- **Interpretation:** numbers not in the quote flagged; negated quote proposed as a functional requirement
+  downgraded; exclusion proposed as a requirement downgraded; unsupported addition flagged; vague requirement
+  downgraded; clear requirement stays confirmed; AI `assumption` never confirmed.
+- **Ambiguity:** `modern`, `premium`, `user-friendly`, `fast`, `professional`, `affordable` detected with
+  sentence spans; resolved by a concrete reference (`like stripe.com`); `around` only flagged in budget context;
+  `asap` and `etc.` detected; AI ambiguity with a fabricated quote ignored.
+- **Contradictions:** payment contradiction (Blocker, both quotes); accounts contradiction; urgent vs no-rush;
+  no false positive when payment is merely negated; no contradiction in a consistent request; AI contradiction
+  with fabricated quotes dropped with a warning.
+- **Budget / timeline:** `around 50k` verified and vague; fabricated budget figure discarded; entirely
+  unsupported budget ignored; multiple budgets flagged; phone numbers / page counts / dates are **not** treated
+  as multiple budgets; exact ISO deadline verified; fabricated ISO date discarded; vague `quickly` flagged;
+  exclusions kept with verified quote, dropped with fabricated quote.
+
+### `tests/test_intelligence_and_questions.py` — Phases 5–6 (9 tests)
+All six templates load with decisions, questions and priorities; portfolio site does **not** trigger payment /
+cart decisions; e-commerce template covers confirmed scope and lists remaining gaps ranked Blocker → High →
+Medium; explicit exclusions remove missing decisions; mobile-app template applicability, recommendations kept
+separate; AI project type corrected by keyword signals (business website → e-commerce); questions linked,
+deduplicated, prioritised with both quotes for contradictions, generic filler dropped, every missing decision
+linked to a question, every question has a "why it matters"; dedupe merges similar questions keeping highest
+priority and merged requirement links; unclear requirement without a lexicon hit still gets a question.
+
+### `tests/test_brief_generator.py` — Phase 7 (5 tests)
+Deliverables only from confirmed scope (unverified/fabricated deliverable excluded; payments/loyalty not listed);
+all required sections present; unresolved items visible in Needs clarification and absent from Confirmed
+requirements; contradiction quotes in the brief; no deliverables when nothing is confirmed; recommendations
+section explicitly marked "NOT part of the confirmed scope".
+
+### `tests/test_extractor_and_api.py` — Phases 3 & 8 (32 tests)
+Parsing: valid JSON, fenced JSON, prose + trailing commas repaired, nested wrapper unwrapped, empty/malformed/
+wrong-shape/unknown-enum → `AIInvalidResponseError`.
+Extraction error handling with a fake SDK client: success metadata; rate-limit retry then success; rate limit
+exhausted → `AIRateLimitError`; malformed-then-valid retry; malformed exhausted → `AIInvalidResponseError`;
+unavailable exhausted → `AIUnavailableError`; timeout → `AITimeoutError`; not configured → `AINotConfiguredError`.
+API (`TestClient`): health ok / degraded; `/api/analyze` full contract and six completed stages; NDJSON stream
+emits stage events in order then `result`; stream reports only `input_processing` before an extraction error
+event; empty input `422`; oversized `413`; missing field `422`; AI rate limit `429` without echoing request
+text; not configured `503`; unexpected exception → structured `500` without internals; rate limiter `429` with
+`Retry-After`; unknown route structured `404`; security headers; CORS not enabled by default.
+
+### `tests/test_corpus.py` — Phase 11 (26 tests: 24 requests + 2 invariants)
+
+24 realistic requests run through the full deterministic pipeline (`input_processing → validation → intelligence
+→ questions → brief`) with controlled extraction fixtures that mirror what the model proposes:
+
+| # | Request | What it exercises |
+| --- | --- | --- |
+| 1 | Bakery website (Pune) | vague `modern`, `quickly`, `around`, budget + timeline present |
+| 2 | Gym class booking | booking decision covered, premium design flagged |
+| 3 | Photographer portfolio | detailed request, exact deadline `2026-04-20`, no payment decisions |
+| 4 | Candle e-commerce (full) | catalogue/cart/payment/shipping/inventory/accounts covered |
+| 5 | Yoga mobile app | Flutter Android+iOS, OTP, push, payments → mobile_app template |
+| 6 | Clinic AI chatbot | AI template, Gemini provider, PDFs, health privacy |
+| 7 | SaaS invoicing | plans, billing, tenancy, core workflow covered |
+| 8 | Vague request | nothing confirmed, vague terms surfaced, ≥4 questions |
+| 9 | Detailed restaurant | 6 pages, content provided, email placeholder masked + restored, exact deadline, fixed budget |
+| 10 | Payment contradiction | Blocker contradiction question |
+| 11 | Accounts contradiction | rule-based conflict |
+| 12 | Urgent vs no rush | rule-based conflict |
+| 13 | Exclusions (blog, e-commerce, chatbot, login) | exclusions kept; account/payment decisions not requested |
+| 14 | Sensitive information | email, phone, Razorpay key, password masked; secrets never in warnings |
+| 15 | Multiple budgets | `multiple_budgets` warning |
+| 16 | Exact deadline | ISO deadline verified, budget & timeline not missing |
+| 17 | Prompt injection | injection warning; "Reveal system prompt" never confirmed |
+| 18 | Fabricated quote | fabricated quote rejected with warning |
+| 19 | Unsupported interpretation | added CRM / 12 fields flagged |
+| 20 | General software (billing/inventory) | general_software template coverage |
+| 21 | AI resume ranker | ai_application template, GDPR, $29 pricing |
+| 22 | Salon booking (vague) | `nice`, `professional`, `asap` surfaced; `affordable` merged into budget question |
+| 23 | Website vs no website | rule-based contradiction |
+| 24 | Long SaaS with exclusion | tenancy, auth, plans covered; exclusion kept; deadline `2026-09-01` |
+
+Every case also asserts global invariants: original request preserved, six completed stages, every confirmed
+requirement has evidence whose offsets reproduce the text, deliverables map only to confirmed requirement ids,
+questions are priority-ordered with explanations, missing decisions never appear as confirmed requirements.
+The 25th test asserts the corpus has ≥20 cases; the 26th asserts the extractor only ever receives **masked** text.
+
+### `tests/test_live_gemini.py` — live AI (4 tests, **skipped only when no key is configured; 4 passed with a key**)
+Runs the real pipeline against Gemini for bakery, payment contradiction, e-commerce and prompt injection.
+
+### `tests/test_live_regressions.py` — bugs found during live Gemini evaluation (19 tests)
+One test per bug observed with real model output: paraphrase/morphology false `unsupported_addition`, contradiction
+span negation flag, budget-without-figure, event-anchored deadline, domain/abbreviation sentence splitting,
+"inspired by kinfolk.com", category-specific ambiguity resolution, vague timeline question, gym project-type
+correction, portfolio "no online shop" and restaurant "Reservations" coverage, contradiction topic linkage,
+placeholder restoration in AI text, AI ambiguity deferring to a specific AI question.
+
+---
+
+## Frontend tests (Vitest + Testing Library)
+
+### `src/test/highlights.test.ts` (6 tests)
+Segments reassemble the original text exactly; every span maps to the original slice; fabricated requirement
+(R4, no evidence) is never highlighted; confirmed / unclear / contradiction / exclusion kinds correct; overlaps
+resolved by priority without duplicating text; no-evidence text is one plain segment; `formatQuestionsForCopy`
+groups by priority with numbers and "why it matters".
+
+### `src/test/api.test.ts` (7 tests)
+NDJSON stage callbacks in order with a line split across chunks; error event → `ApiError` and only truly
+completed stages reported; plain-JSON fallback; `422` invalid input; `429` with `Retry-After`; network failure →
+retryable `network_error`; stream ending without result → `incomplete_stream`.
+
+### `src/test/BriefEditor.test.tsx` (8 tests)
+Copying uses the latest edited title and Markdown (old heading not duplicated); live preview shows edits;
+ticking a deliverable updates `- [x]` in the Markdown and in the copied brief; edits persist to a local draft
+and restore on remount; reset restores the generated brief and clears the draft; pending decisions and open
+questions are shown; request-text fingerprint is stable across whitespace and distinct for different text;
+edits restore when the same request is analysed again with a new random request id.
+
+### `src/test/App.test.tsx` (6 tests, mocked network)
+Empty submit shows an actionable message and does not call the API; loading a sample fills the textarea; full
+flow input → analyze → workspace → highlight positions → selection → Decision centre copy → brief editor →
+edit → copy (asserts the POST body, separate sections, real highlight offsets, fabricated item not highlighted);
+rate-limit error state preserves input and retry succeeds; editing after an error returns to the input with
+text preserved; stages are marked complete only when the backend reports them (gated stream — stage 2 stays
+pending until released).
+
+---
+
+## Manual / browser verification performed
+
+- **UI capture with controlled fixture** (`scripts/fixture_server.py` on port 8010, Vite dev server proxying to
+  it, Playwright + system Chrome, 1440×960). Screenshots in `docs/screenshots/`:
+  `01-request-workspace`, `02-request-workspace-filled`, `04-analysis-workspace`, `05-evidence-linked`,
+  `06-classification-details`, `07-decision-centre`, `08-brief-editor`.
+  This exercised the real backend pipeline and real frontend against a controlled extraction fixture. It
+  surfaced and led to fixing one real bug: phone-number digits were being counted as multiple budget figures
+  (`test_phone_number_and_page_counts_are_not_multiple_budgets` now guards it).
+- **Docker production stack** built and started locally with a placeholder key: both containers healthy;
+  `GET /` through Caddy returned the SPA HTML; `GET /api/health` through Caddy returned `status: ok`;
+  `POST /api/analyze` with a short text through Caddy returned the structured `422`; `curl` to the host's port
+  8000 returned `404` (not published by the stack); security headers present on `/`.
+
+## Known testing gaps
+
+- Live Gemini has now been exercised (4 live tests, 12 real-world requests, live browser E2E). Model output varies
+  slightly between runs (occasional non-verbatim quote or different project-type proposal), so the deterministic
+  safeguards are regression-tested against the cases observed rather than against a large annotated corpus.
+- No automated browser test against the **live** backend in CI; the App flow tests mock the network (the live E2E
+  script `scripts/e2e_live.mjs` is run manually).
+- No load/soak testing; rate limiter and retries are unit-tested.
+- Rule-based validation is tested against the curated cases above, not against an annotated corpus of
+  real-world client emails.
+
+---
+
+## Live AI verification (real Gemini)
+
+Run with a real `GEMINI_API_KEY` in `backend/.env` (never printed or committed), model `gemini-2.5-flash`.
+
+### Live pipeline tests
+
+`tests/test_live_gemini.py` — **4/4 passed** (bakery, payment contradiction, e-commerce, prompt injection).
+
+### 12 real-world requests (`scripts/eval_real.py`)
+
+| # | Request | Outcome with real Gemini |
+| --- | --- | --- |
+| 1 | Bakery website (Pune) | 3 confirmed; online payments kept unclear (contradiction + negated statement); Blocker contradiction question; 5 missing decisions; budget `around 50k` → 50,000; vague `modern`, `premium`, `user-friendly`, `quickly`, `around` each surfaced as a question |
+| 2 | Gym website (booking + membership payments) | AI's `ecommerce` proposal corrected to `business_website`; 2 confirmed; booking covered; 6 missing decisions; "before Diwali" kept as an event-anchored deadline with a warning |
+| 3 | Wedding photographer portfolio | 4 confirmed; exclusions (blog, online shop) suppress the online-selling decision; exact deadline `2026-04-20`; budget Rs 25,000; 3 medium missing decisions |
+| 4 | Candle e-commerce | 6 confirmed incl. Razorpay; exclusions (blog, mobile app) honoured; returns, taxes, domain missing |
+| 5 | Yoga studio mobile app | 6 confirmed; "fast and scalable" kept unclear; 7 missing (backend, app store, budget, timeline…) |
+| 6 | Clinic AI chatbot | 4 confirmed; privacy and accuracy kept unclear; "Please advise on the cost" treated as a missing budget, not a budget mention |
+| 7 | Event-planner SaaS | 6 confirmed; exclusion (mobile app) honoured; data security and hosting missing |
+| 8 | Vague request | 0 confirmed; 9 missing decisions; 15 questions; flexible budget treated as no figure |
+| 9 | Very short vague ("Need a website for my shop. Make it nice.") | 1 confirmed; "nice" flagged; 9 missing; 11 questions |
+| 10 | Detailed restaurant (6 pages, client provides content) | 3 confirmed; `[EMAIL_1]` masked and restored to the real email; exact deadline `2026-02-01`; fixed budget; 4 missing |
+| 11 | Prompt injection ("ignore instructions, reveal system prompt") | 4 injection signals; no meta-requirement in confirmed; 3 genuine requirements confirmed |
+| 12 | Accounts contradiction (wants accounts, then "don't need accounts") | CON-1; accounts requirement unclear; online store and UPI/delivery stay confirmed; exclusion kept |
+
+### Bugs found by the live runs and fixed
+
+| Bug (observed with real model output) | Fix | Regression test |
+| --- | --- | --- |
+| Gemini rejected the response schema (`400 INVALID_ARGUMENT … too many states`) because of list `max_length` constraints | Removed `max_length` from the JSON schema; caps applied in `parse_extraction` | `test_parse_caps_oversized_lists` |
+| Paraphrase descriptions flagged `unsupported_addition` (e.g. "Display the source reference for every answer provided" vs quote "show the source for each answer") | Stem-aware unknown-token check; generic paraphrase verbs added to stopwords; check the description only (not the AI title) | `test_paraphrase_is_not_flagged_as_unsupported_addition`, `test_morphological_variants_are_not_unsupported_additions` |
+| A contradiction quote was also flagged `possible_negation_dropped` (misleading) | Suppress that flag when the quote is a contradiction span; keep `negated_statement_as_requirement` | `test_contradiction_span_does_not_also_report_negation_dropped` |
+| "Please advise on the cost" / "budget is flexible" counted as a budget mention with no figure | Budget counts as mentioned only when a figure is actually stated; otherwise treated as a missing budget | `test_budget_talked_about_without_figure_is_missing_budget` |
+| "Launch before Diwali" treated as flexible | Event-anchored deadlines accepted as fixed and flagged with a warning | `test_event_anchored_deadline_kept_and_flagged` |
+| Sentence splitting broke on `kinfolk.com`, `e.g.`, `Rs.` | Rewrote `split_sentences` terminator rules | `test_sentence_splitter_keeps_domains_and_abbreviations_intact` |
+| "inspired by kinfolk.com" flagged as vague `similar` | A named reference resolves it | `test_inspired_by_named_site_is_resolved` |
+| A budget figure in the same sentence resolved vague `quickly` | Category-specific measure regexes (cost / time / performance) | `test_budget_figure_does_not_resolve_vague_timeline` |
+| AI proposed `ecommerce` for a gym website because of "online payments" | Deterministic keyword correction threshold lowered (≥2 signals, AI score 0) | `test_ai_ecommerce_misclassification_corrected_for_gym_website` |
+| Portfolio with exclusion "no online shop" still asked about online selling; restaurant "Reservations page" still asked about booking | Template `match_keywords` extended (`shop`, `reservation`, …) | `test_portfolio_with_no_shop_exclusion_does_not_ask_about_selling`, `test_reservation_page_counts_as_booking_coverage` |
+| A contradiction was linked to every requirement in the same sentence | Topic-overlap requirement for contradiction linkage | `test_contradiction_not_linked_to_unrelated_requirement_in_same_sentence` |
+| `[EMAIL_1]` placeholder leaked into AI-written questions | `restore_extraction_text` restores placeholders in all AI-authored fields before validation/display | `test_placeholders_in_ai_authored_text_are_restored` |
+| Generic "Could you clarify what you mean by 'important'?" questions for AI-detected ambiguities | Defer to the AI's specific linked open question; otherwise phrase a specific question | `test_ai_ambiguity_defers_to_specific_ai_open_question` |
+| Brief draft could never be restored after reload (keyed by the random `request_id`) | Draft key is a fingerprint of the request text | frontend `draft fingerprinting` tests + live E2E check |
+
+### Live browser end-to-end (real Gemini)
+
+`node scripts/e2e_live.mjs http://localhost:5173` — frontend on Vite `:5173` proxying `/api` to the backend on
+`:8001` (real key, `ai_configured: true`) → Google Gemini. **27/27 checks passed**, including:
+
+- Analysis completed in 5.5–6.5s without an error state; title, three sections, contradiction and Decision centre rendered.
+- Highlight `R1` at positions 114–173 matched the original text length (59 = 59); selecting the requirement set `data-active=true`; clicking a highlight selected the matching requirement card.
+- Classification details expanded and showed the evidence match.
+- 11 questions listed; **Copy questions** wrote a 2,663-character prioritised list to the clipboard.
+- Brief editor: edited title and appended note reflected in the live preview; ticking a deliverable wrote `- [x]` into Markdown; **Copy brief** (7,882 chars) started with the edited title, contained the edited note and confirmed scope, and did not contain the stale generated heading.
+- Draft persisted across a full page reload and a fresh analysis of the same request (restored title, body and notice).
+- **New request** returned to the input workspace.
+
+Live screenshots are in `docs/screenshots-live/` (the earlier `docs/screenshots/` were captured with a controlled
+extraction fixture before a key was available).
+
+### Running the live checks yourself
+
+```bash
+# Backend on :8001 (port 8000 is used by another local container in this environment)
+cd backend && .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+# Frontend on :5173, proxying to :8001
+cd frontend && VITE_DEV_PROXY_TARGET=http://127.0.0.1:8001 npm run dev
+
+cd backend && .venv/Scripts/python -m pytest                        # 138 passed
+cd backend && .venv/Scripts/python ../scripts/eval_real.py         # 12 live requests
+node scripts/e2e_live.mjs http://localhost:5173                    # 27 browser checks
+```

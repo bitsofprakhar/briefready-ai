@@ -1,0 +1,417 @@
+{
+  "key": "business_website",
+  "name": "Business website",
+  "description": "Marketing or informational website for a company, service provider or local business.",
+  "applicability": [
+    "website",
+    "company",
+    "business",
+    "services",
+    "landing",
+    "brochure",
+    "agency",
+    "clinic",
+    "restaurant",
+    "bakery",
+    "gym",
+    "salon",
+    "portfolio",
+    "homepage",
+    "home page",
+    "about us",
+    "contact us"
+  ],
+  "decisions": [
+    {
+      "key": "pages_structure",
+      "title": "Pages and site structure",
+      "category": "content",
+      "priority": "high",
+      "description": "Which pages the website needs and what each one should contain.",
+      "why_it_matters": "The number and type of pages directly determine design effort, content work and timeline.",
+      "question": "Which pages should the website include (e.g. Home, About, Services, Gallery, Contact), and what should each page contain?",
+      "match_keywords": [
+        "pages",
+        "home page",
+        "homepage",
+        "about",
+        "services page",
+        "landing",
+        "structure",
+        "sitemap",
+        "sections",
+        "navigation",
+        "navigation menu",
+        "menu bar",
+        "blog"
+      ]
+    },
+    {
+      "key": "content_provision",
+      "title": "Content and media ownership",
+      "category": "content",
+      "priority": "high",
+      "description": "Who provides the written content, photos, logo and other media.",
+      "why_it_matters": "Content delays are the most common cause of website launch slips; copywriting and photography may need to be priced separately.",
+      "question": "Will you provide the text, photos and logo, or should the project include copywriting and photography?",
+      "match_keywords": [
+        "content",
+        "copy",
+        "text",
+        "photos",
+        "images",
+        "logo",
+        "write",
+        "copywriting",
+        "photography",
+        "media",
+        "brochure",
+        "catalogue pdf"
+      ]
+    },
+    {
+      "key": "contact_enquiry",
+      "title": "Enquiry and contact flow",
+      "category": "functional",
+      "priority": "high",
+      "description": "How visitor enquiries reach the business and who receives them.",
+      "why_it_matters": "The contact path is usually the website's primary conversion goal and needs a destination inbox or number.",
+      "question": "How should enquiries reach you — a contact form, WhatsApp, phone, email or booking link — and which inbox or number should receive them?",
+      "match_keywords": [
+        "contact",
+        "enquiry",
+        "enquiries",
+        "inquiry",
+        "form",
+        "whatsapp",
+        "call",
+        "phone",
+        "email",
+        "message",
+        "booking",
+        "lead"
+      ]
+    },
+    {
+      "key": "cms_updates",
+      "title": "Who updates the content after launch",
+      "category": "admin",
+      "priority": "medium",
+      "description": "Whether the client needs to edit text, photos or prices themselves without a developer.",
+      "why_it_matters": "A CMS or admin panel changes the build effort and maintenance cost; without it every edit needs a developer.",
+      "question": "After launch, who will update the website's text, photos or prices — your team through an admin panel, or a developer on request?",
+      "match_keywords": [
+        "cms",
+        "wordpress",
+        "admin",
+        "dashboard",
+        "update",
+        "edit",
+        "manage",
+        "content management",
+        "backend",
+        "myself",
+        "self"
+      ]
+    },
+    {
+      "key": "domain_hosting",
+      "title": "Domain, hosting and business email",
+      "category": "technical",
+      "priority": "medium",
+      "description": "Who owns and pays for the domain, hosting and business email accounts.",
+      "why_it_matters": "Domain and hosting are recurring costs and need accounts and DNS access before launch.",
+      "question": "Do you already own a domain and hosting, or should these be purchased and set up as part of the project?",
+      "match_keywords": [
+        "domain",
+        "hosting",
+        "host",
+        "server",
+        "deploy",
+        "aws",
+        "netlify",
+        "vercel",
+        "cpanel",
+        "google workspace",
+        "business email",
+        "ssl"
+      ]
+    },
+    {
+      "key": "seo",
+      "title": "Search visibility expectations",
+      "category": "seo_marketing",
+      "priority": "medium",
+      "description": "Whether search engine optimisation and local search setup are expected.",
+      "why_it_matters": "On-page SEO, Google Business Profile setup and content strategy are separate scopes with different costs.",
+      "question": "Should the website be optimised for specific search terms or local Google search, and which locations or services should it rank for?",
+      "match_keywords": [
+        "seo",
+        "google",
+        "search",
+        "ranking",
+        "rank",
+        "keywords",
+        "meta",
+        "local search",
+        "google maps",
+        "google business"
+      ]
+    },
+    {
+      "key": "language",
+      "title": "Languages and regional audience",
+      "category": "content",
+      "priority": "medium",
+      "description": "Which languages the website must support and where visitors are located.",
+      "why_it_matters": "Multilingual content affects content volume, layout and possibly right-to-left support.",
+      "question": "Which languages should the website be available in, and which cities or countries are your main customers in?",
+      "match_keywords": [
+        "language",
+        "english",
+        "hindi",
+        "multilingual",
+        "translation",
+        "regional",
+        "local customers",
+        "bilingual"
+      ]
+    },
+    {
+      "key": "booking",
+      "title": "Booking or appointment rules",
+      "category": "functional",
+      "priority": "high",
+      "applies_when": {
+        "any_keywords": [
+          "book",
+          "booking",
+          "appointment",
+          "appointments",
+          "schedule",
+          "scheduling",
+          "reservation",
+          "reserve",
+          "slot",
+          "slots",
+          "calendar",
+          "class",
+          "session",
+          "trial"
+        ]
+      },
+      "description": "How bookings or appointments are made, availability rules and confirmations.",
+      "why_it_matters": "Booking logic (slots, capacity, cancellations, reminders) is a significant feature that needs defined rules.",
+      "question": "How should bookings work — which time slots and days are available, how many bookings per slot, and how are cancellations or reminders handled?",
+      "match_keywords": [
+        "booking",
+        "appointment",
+        "slot",
+        "calendar",
+        "availability",
+        "reschedule",
+        "cancel",
+        "reminder",
+        "schedule",
+        "reservation",
+        "reservations",
+        "reserve",
+        "table booking",
+        "book a table"
+      ]
+    },
+    {
+      "key": "online_selling",
+      "title": "Online selling or ordering",
+      "category": "commerce",
+      "priority": "blocker",
+      "applies_when": {
+        "any_keywords": [
+          "sell",
+          "selling",
+          "order",
+          "orders",
+          "shop",
+          "store",
+          "product",
+          "products",
+          "price",
+          "prices",
+          "menu order",
+          "delivery",
+          "takeaway",
+          "checkout",
+          "cart"
+        ]
+      },
+      "description": "Whether the site takes orders or payments online and how fulfilment works.",
+      "why_it_matters": "Online selling changes the project from a brochure site into a commerce build with payments, orders and fulfilment.",
+      "question": "Should customers place or pay for orders through the website, or only view products/menu and contact you to order?",
+      "match_keywords": [
+        "order",
+        "orders",
+        "checkout",
+        "cart",
+        "payment",
+        "pay online",
+        "delivery",
+        "takeaway",
+        "sell",
+        "purchase",
+        "cod",
+        "cash on delivery",
+        "whatsapp order",
+        "shop",
+        "online shop",
+        "store",
+        "e-commerce",
+        "ecommerce",
+        "online store",
+        "paid orders",
+        "sell online"
+      ]
+    }
+  ],
+  "recommendations": [
+    {
+      "key": "analytics",
+      "title": "Privacy-friendly analytics",
+      "description": "Add visitor analytics so the client can see which pages and enquiries perform.",
+      "rationale": "Useful after launch; not required for a first release.",
+      "priority": "medium",
+      "applies_when": null,
+      "match_keywords": [
+        "analytics",
+        "google analytics",
+        "tracking",
+        "stats"
+      ]
+    },
+    {
+      "key": "whatsapp_button",
+      "title": "Floating WhatsApp / call button",
+      "description": "A one-tap contact button on mobile for faster enquiries.",
+      "rationale": "Low effort and often increases enquiries for local businesses.",
+      "priority": "medium",
+      "applies_when": null,
+      "match_keywords": [
+        "whatsapp",
+        "call button",
+        "click to call"
+      ]
+    },
+    {
+      "key": "maps_embed",
+      "title": "Map and directions",
+      "description": "Embed Google Maps with location and opening hours.",
+      "rationale": "Helps local customers find the business.",
+      "priority": "medium",
+      "applies_when": {
+        "any_keywords": [
+          "shop",
+          "store",
+          "clinic",
+          "gym",
+          "restaurant",
+          "bakery",
+          "salon",
+          "office",
+          "studio",
+          "location",
+          "address",
+          "visit"
+        ]
+      },
+      "match_keywords": [
+        "map",
+        "maps",
+        "location",
+        "directions"
+      ]
+    },
+    {
+      "key": "testimonials",
+      "title": "Testimonials or reviews section",
+      "description": "Showcase customer reviews to build trust.",
+      "rationale": "Strengthens credibility without changing core scope.",
+      "priority": "medium",
+      "applies_when": null,
+      "match_keywords": [
+        "testimonial",
+        "testimonials",
+        "reviews",
+        "feedback"
+      ]
+    },
+    {
+      "key": "maintenance_plan",
+      "title": "Care and maintenance plan",
+      "description": "Ongoing updates, backups, security patches and small content changes.",
+      "rationale": "Websites need updates; a retainer is optional but recommended after launch.",
+      "priority": "medium",
+      "applies_when": null,
+      "match_keywords": [
+        "maintenance",
+        "support",
+        "amc",
+        "care plan"
+      ]
+    },
+    {
+      "key": "newsletter",
+      "title": "Newsletter signup",
+      "description": "Collect emails for occasional updates or offers.",
+      "rationale": "Optional marketing add-on.",
+      "priority": "medium",
+      "applies_when": null,
+      "match_keywords": [
+        "newsletter",
+        "subscribe",
+        "mailing list"
+      ]
+    }
+  ],
+  "priority_rules": [
+    {
+      "decision": "online_selling",
+      "priority": "blocker",
+      "when_confirmed_any": [
+        "payment",
+        "checkout",
+        "cart",
+        "order online",
+        "sell online"
+      ]
+    },
+    {
+      "decision": "booking",
+      "priority": "blocker",
+      "when_confirmed_any": [
+        "booking",
+        "appointment",
+        "reservation",
+        "slot"
+      ]
+    },
+    {
+      "decision": "domain_hosting",
+      "priority": "high",
+      "when_confirmed_any": [
+        "launch",
+        "go live",
+        "live by",
+        "deadline"
+      ]
+    },
+    {
+      "decision": "content_provision",
+      "priority": "blocker",
+      "when_confirmed_any": [
+        "launch",
+        "go live",
+        "deadline",
+        "within"
+      ]
+    }
+  ]
+}

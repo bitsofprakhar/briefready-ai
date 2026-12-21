@@ -1,0 +1,109 @@
+{
+  "key": "general_software",
+  "name": "General software",
+  "description": "Custom tools, internal systems, desktop software, APIs or automation that do not fit the other categories.",
+  "applicability": ["software", "system", "tool", "automation", "script", "internal", "erp", "crm", "desktop", "api", "management system", "inventory system", "billing software", "pos", "custom"],
+  "decisions": [
+    {
+      "key": "core_functionality",
+      "title": "Core functionality and user roles",
+      "category": "functional",
+      "priority": "blocker",
+      "description": "The main tasks the software must perform and who uses it (roles, permissions).",
+      "why_it_matters": "Functionality and roles define the data model, screens and permissions; without them the project cannot be estimated.",
+      "question": "What are the core tasks the software must perform, and which types of users (roles) will use it with what permissions?",
+      "match_keywords": ["feature", "features", "module", "modules", "function", "functionality", "role", "roles", "admin", "user", "staff", "workflow", "process"]
+    },
+    {
+      "key": "data_model",
+      "title": "Data to store and import",
+      "category": "technical",
+      "priority": "high",
+      "description": "What records the system stores, their key fields, and whether existing data must be imported.",
+      "why_it_matters": "Data structure drives the database, screens and reporting; data migration is often underestimated.",
+      "question": "What records does the system need to store (e.g. customers, orders, inventory, invoices), and do you have existing data (Excel, another system) that must be imported?",
+      "match_keywords": ["data", "record", "records", "database", "excel", "import", "export", "migrate", "migration", "csv", "fields", "store"]
+    },
+    {
+      "key": "users_access",
+      "title": "Users, accounts and permissions",
+      "category": "authentication",
+      "priority": "high",
+      "description": "How users log in, who can see what, and whether external users need access.",
+      "why_it_matters": "Login methods, roles and access rules affect security and the amount of admin configuration.",
+      "question": "How will users log in (email, Google, SSO), and what should each role be able to see and change?",
+      "match_keywords": ["login", "log in", "sign in", "account", "accounts", "password", "sso", "google login", "permission", "permissions", "access", "roles"]
+    },
+    {
+      "key": "integrations_systems",
+      "title": "Existing systems and integrations",
+      "category": "integration",
+      "priority": "high",
+      "description": "Which existing tools or systems the software must exchange data with (accounting, ERP, payment, email, hardware).",
+      "why_it_matters": "Integrations depend on third-party APIs or vendors, need credentials, and can add significant effort.",
+      "question": "Which existing systems must this software connect with (accounting, ERP, payment, email, WhatsApp, hardware), and do they provide an API?",
+      "match_keywords": ["integration", "integrate", "tally", "quickbooks", "zoho", "sap", "erp", "api", "whatsapp", "email", "payment", "razorpay", "printer", "barcode", "scanner", "hardware", "sync"]
+    },
+    {
+      "key": "platform",
+      "title": "Platform and deployment environment",
+      "category": "technical",
+      "priority": "high",
+      "description": "Where the software runs (web, desktop, on-premise, cloud) and what devices/browsers users have.",
+      "why_it_matters": "Desktop vs web vs on-premise changes the technology, deployment and support model.",
+      "question": "Where should the software run — web browser, Windows desktop, mobile or on-premise server — and what devices will users have?",
+      "match_keywords": ["web", "desktop", "windows", "mac", "linux", "on-premise", "on premise", "cloud", "local", "browser", "tablet", "mobile", "hosted", "server"]
+    },
+    {
+      "key": "reports_exports",
+      "title": "Reports and exports",
+      "category": "functional",
+      "priority": "medium",
+      "description": "Which reports, dashboards or exports (PDF, Excel) the users need.",
+      "why_it_matters": "Reporting is frequently a key business requirement and can be a large portion of the work.",
+      "question": "Which reports or exports do you need (e.g. daily sales, stock, GST, Excel/PDF), and who uses them?",
+      "match_keywords": ["report", "reports", "reporting", "export", "excel", "pdf", "dashboard", "invoice", "billing", "gst", "analytics", "statement"]
+    },
+    {
+      "key": "existing_data_migration",
+      "title": "Migration from current process",
+      "category": "technical",
+      "priority": "medium",
+      "description": "What the client uses today (Excel, paper, another tool) and how data and habits will move.",
+      "why_it_matters": "Replacing an existing process requires data migration and change management; ignoring it causes adoption failure.",
+      "question": "What are you using today (Excel sheets, paper registers, another software), and how much existing data must be moved into the new system?",
+      "match_keywords": ["currently", "currently using", "excel", "spreadsheet", "manual", "paper", "existing", "migrate", "migration", "replace", "old system", "import"]
+    },
+    {
+      "key": "training_support",
+      "title": "Training, documentation and support",
+      "category": "non_functional",
+      "priority": "medium",
+      "description": "Whether training, user manuals and post-launch support are included.",
+      "why_it_matters": "Internal tools fail if staff are not trained; training and support are separate deliverables.",
+      "question": "Should the project include staff training, a user manual, and a post-launch support period?",
+      "match_keywords": ["training", "manual", "documentation", "support", "maintenance", "amc", "handover", "tutorial", "guide"]
+    },
+    {
+      "key": "hosting_maintenance",
+      "title": "Hosting, backups and maintenance",
+      "category": "technical",
+      "priority": "medium",
+      "description": "Who hosts the system, how backups work and who maintains it after launch.",
+      "why_it_matters": "Business-critical tools need backups and an owner for maintenance.",
+      "question": "Who will host and maintain the system after launch, and what backup and uptime expectations do you have?",
+      "match_keywords": ["hosting", "host", "server", "backup", "backups", "maintenance", "uptime", "aws", "cloud", "deploy"]
+    }
+  ],
+  "recommendations": [
+    {"key": "audit_log", "title": "Activity log", "description": "Record who created or changed each record.", "rationale": "Important for accountability in internal systems.", "priority": "medium", "applies_when": null, "match_keywords": ["audit", "activity log", "history"]},
+    {"key": "role_based_access", "title": "Role-based permissions", "description": "Restrict actions by role.", "rationale": "Often needed as teams grow.", "priority": "medium", "applies_when": null, "match_keywords": ["permissions", "roles"]},
+    {"key": "automated_backups", "title": "Automated backups", "description": "Scheduled database backups with restore procedure.", "rationale": "Protects business data; optional but recommended.", "priority": "medium", "applies_when": null, "match_keywords": ["backup", "backups"]},
+    {"key": "mobile_responsive", "title": "Mobile-friendly interface", "description": "Ensure the tool works on phones and tablets.", "rationale": "Field staff often need mobile access.", "priority": "medium", "applies_when": null, "match_keywords": ["mobile", "responsive", "tablet"]}
+  ],
+  "priority_rules": [
+    {"decision": "core_functionality", "priority": "blocker", "when_confirmed_any": ["system", "software", "tool", "automation", "manage", "process"]},
+    {"decision": "data_model", "priority": "high", "when_confirmed_any": ["data", "records", "database", "customers", "orders", "inventory"]},
+    {"decision": "users_access", "priority": "high", "when_confirmed_any": ["login", "users", "staff", "team", "admin", "roles"]}
+  ]
+}

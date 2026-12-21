@@ -1,0 +1,46 @@
+# BriefReady AI — production Caddyfile (mounted into the `web` container by docker-compose.yml)
+#
+# SITE_ADDRESS controls behaviour:
+#   - "briefready.example.com"  -> automatic HTTPS via Let's Encrypt (ports 80 + 443 must be reachable, DNS pointing at the host)
+#   - "http://localhost"        -> plain HTTP for local production-stack verification
+#
+# Topology: Public user > HTTPS > Caddy > React static assets (/srv) + FastAPI (/api -> backend:8000, internal only)
+
+{$SITE_ADDRESS:http://localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Immutable hashed build assets
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# API -> FastAPI backend (never published directly; only reachable on the internal Docker network)
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			transport http {
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+
+	# React single-page app (static files + client-side fallback)
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Do not leak server details on errors
+	handle_errors {
+		respond "{err.status_code} {err.status_text}"
+	}
+}

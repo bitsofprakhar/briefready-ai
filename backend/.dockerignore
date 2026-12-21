@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/
+.env
+.env.*
+!.env.example
+requirements-dev.txt
+pyproject.toml
+pytest.ini

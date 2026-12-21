@@ -1,0 +1,124 @@
+{
+  "key": "ecommerce",
+  "name": "E-commerce store",
+  "description": "Online store that sells products or services with catalogue, cart, checkout and orders.",
+  "applicability": ["ecommerce", "e-commerce", "online store", "online shop", "store", "shop", "cart", "checkout", "products", "catalogue", "catalog", "sell online", "order", "orders", "marketplace", "merchandise"],
+  "decisions": [
+    {
+      "key": "catalogue",
+      "title": "Product catalogue structure",
+      "category": "commerce",
+      "priority": "high",
+      "description": "How many products, categories, variants (size, colour) and product attributes are needed.",
+      "why_it_matters": "Catalogue size and variants drive data modelling, bulk upload work and filtering features.",
+      "question": "How many products will the store launch with, what categories will they be grouped into, and do products have variants such as size, colour or weight?",
+      "match_keywords": ["product", "products", "catalogue", "catalog", "category", "categories", "variant", "variants", "size", "colour", "color", "sku", "items", "menu"]
+    },
+    {
+      "key": "cart_checkout",
+      "title": "Cart and checkout flow",
+      "category": "commerce",
+      "priority": "blocker",
+      "description": "How customers add items to a cart and complete an order (checkout steps, guest checkout, order confirmation).",
+      "why_it_matters": "Cart and checkout are the core of the store; the flow decides what payment and account options are possible.",
+      "question": "Should customers complete the full checkout on the website (with an order confirmation page and email), or only submit an order request that you confirm manually?",
+      "match_keywords": ["cart", "checkout", "basket", "buy now", "order now", "order confirmation", "place order", "purchase"]
+    },
+    {
+      "key": "payment",
+      "title": "Payment methods and gateway",
+      "category": "commerce",
+      "priority": "blocker",
+      "depends_on": ["cart_checkout"],
+      "description": "Which payment methods are accepted online and through which payment gateway or provider.",
+      "why_it_matters": "The payment gateway needs a business account, KYC and transaction fees, and it changes checkout implementation.",
+      "question": "Should customers pay online through the website — if so, which methods (UPI, cards, net banking, wallets) and do you already have a payment gateway account such as Razorpay, PhonePe or Stripe?",
+      "match_keywords": ["payment", "payments", "gateway", "razorpay", "stripe", "paypal", "phonepe", "paytm", "upi", "card", "credit card", "debit card", "net banking", "wallet", "cod", "cash on delivery", "pay online", "online payment"]
+    },
+    {
+      "key": "delivery_shipping",
+      "title": "Delivery, shipping charges and tracking",
+      "category": "commerce",
+      "priority": "high",
+      "description": "Where orders are delivered, how shipping charges are calculated, who ships them and whether tracking is shown.",
+      "why_it_matters": "Shipping rules affect checkout logic, pricing display and customer expectations.",
+      "question": "Where do you deliver (cities, states, countries), how are shipping charges calculated (flat rate, free above an amount, weight-based), and who handles dispatch and tracking?",
+      "match_keywords": ["delivery", "shipping", "ship", "courier", "dispatch", "pincode", "pin code", "tracking", "shiprocket", "delhivery", "zones", "free delivery"]
+    },
+    {
+      "key": "inventory",
+      "title": "Stock and inventory management",
+      "category": "commerce",
+      "priority": "high",
+      "description": "How stock levels are tracked, what happens when an item is out of stock, and who updates quantities.",
+      "why_it_matters": "Overselling and manual stock updates are common launch problems; inventory rules change admin scope.",
+      "question": "How will stock be tracked — automatically in the store's admin panel or in another system — and what should happen when a product is out of stock?",
+      "match_keywords": ["inventory", "stock", "out of stock", "quantity", "in stock", "warehouse", "inventory management"]
+    },
+    {
+      "key": "customer_accounts",
+      "title": "Customer accounts and login",
+      "category": "authentication",
+      "priority": "medium",
+      "description": "Whether customers can create accounts, log in, save addresses and view order history, or check out as guests.",
+      "why_it_matters": "Accounts add login, password reset, privacy and order-history work; guest checkout is simpler and converts better.",
+      "question": "Should customers be able to create accounts and log in (to save addresses and view order history), or should guest checkout be enough?",
+      "match_keywords": ["account", "accounts", "login", "log in", "signup", "sign up", "register", "registration", "profile", "guest", "my orders", "wishlist"]
+    },
+    {
+      "key": "admin_orders",
+      "title": "Admin panel for products and orders",
+      "category": "admin",
+      "priority": "high",
+      "description": "Who manages products, prices, orders and order statuses after launch, and what the admin panel must do.",
+      "why_it_matters": "Without an admin panel every product or price change requires a developer; order handling needs a defined workflow.",
+      "question": "Who will manage products, prices and incoming orders day to day, and should the admin panel let them update order statuses and notify customers?",
+      "match_keywords": ["admin", "dashboard", "backend", "panel", "manage", "order management", "cms", "woocommerce", "shopify", "admin panel"]
+    },
+    {
+      "key": "returns_policy",
+      "title": "Returns, refunds and cancellations",
+      "category": "legal_compliance",
+      "priority": "medium",
+      "description": "Whether returns, exchanges, refunds and order cancellations are allowed and how they are handled.",
+      "why_it_matters": "Policy pages and refund flows are legally expected for online payments and affect customer support.",
+      "question": "What is your policy for returns, exchanges, refunds and order cancellations, and should the website show it at checkout?",
+      "match_keywords": ["return", "returns", "refund", "refunds", "exchange", "cancellation", "cancel order", "replace"]
+    },
+    {
+      "key": "taxes_invoices",
+      "title": "Taxes and invoices",
+      "category": "commerce",
+      "priority": "medium",
+      "description": "Whether prices include GST/tax, and whether customers receive a GST invoice or receipt with each order.",
+      "why_it_matters": "Tax display and invoicing affect checkout totals, legal compliance and accounting.",
+      "question": "Should product prices include GST, and do customers need an automatic invoice or receipt with each order?",
+      "match_keywords": ["gst", "tax", "taxes", "invoice", "invoices", "bill", "billing", "hsn", "vat"]
+    },
+    {
+      "key": "domain_hosting",
+      "title": "Platform, domain and hosting",
+      "category": "technical",
+      "priority": "medium",
+      "description": "Whether the store is custom-built or on a platform, and who owns the domain, hosting and SSL.",
+      "why_it_matters": "Platform choice (custom vs WooCommerce/Shopify) drives cost, licensing fees and lock-in.",
+      "question": "Do you want a custom-built store or a platform such as WooCommerce/Shopify, and do you already own the domain and hosting?",
+      "match_keywords": ["domain", "hosting", "host", "server", "aws", "shopify", "woocommerce", "platform", "deploy", "ssl"]
+    }
+  ],
+  "recommendations": [
+    {"key": "whatsapp_notifications", "title": "WhatsApp order notifications", "description": "Send order confirmation and status updates to customers on WhatsApp.", "rationale": "Often improves repeat orders in India; optional add-on.", "priority": "medium", "applies_when": null, "match_keywords": ["whatsapp", "order notification"]},
+    {"key": "coupons", "title": "Discount codes and offers", "description": "Create coupon codes or automatic offers at checkout.", "rationale": "Useful for promotions but not required for launch.", "priority": "medium", "applies_when": null, "match_keywords": ["coupon", "discount", "promo", "offer code"]},
+    {"key": "reviews", "title": "Product reviews and ratings", "description": "Let customers rate and review products.", "rationale": "Builds trust; needs moderation rules.", "priority": "medium", "applies_when": null, "match_keywords": ["review", "reviews", "rating", "ratings"]},
+    {"key": "wishlist", "title": "Wishlist", "description": "Let customers save products for later.", "rationale": "Nice-to-have for larger catalogues.", "priority": "medium", "applies_when": null, "match_keywords": ["wishlist", "favourites", "favorites"]},
+    {"key": "abandoned_cart", "title": "Abandoned cart reminders", "description": "Email or WhatsApp reminders when a customer leaves items in the cart.", "rationale": "Recovers sales after launch; optional.", "priority": "medium", "applies_when": null, "match_keywords": ["abandoned cart", "cart reminder"]},
+    {"key": "analytics", "title": "Sales and visitor analytics", "description": "Track traffic, conversion and best-selling products.", "rationale": "Helps improve the store after launch.", "priority": "medium", "applies_when": null, "match_keywords": ["analytics", "google analytics", "reports"]}
+  ],
+  "priority_rules": [
+    {"decision": "payment", "priority": "blocker", "when_confirmed_any": ["payment", "pay online", "checkout", "upi", "card", "razorpay", "stripe", "paypal"]},
+    {"decision": "delivery_shipping", "priority": "blocker", "when_confirmed_any": ["delivery", "shipping", "ship", "courier", "deliver"]},
+    {"decision": "inventory", "priority": "high", "when_confirmed_any": ["stock", "inventory", "products", "catalogue"]},
+    {"decision": "admin_orders", "priority": "blocker", "when_confirmed_any": ["orders", "order", "checkout", "payment"]},
+    {"decision": "customer_accounts", "priority": "high", "when_confirmed_any": ["login", "account", "signup", "register", "order history"]}
+  ]
+}

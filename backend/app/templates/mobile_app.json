@@ -1,0 +1,122 @@
+{
+  "key": "mobile_app",
+  "name": "Mobile application",
+  "description": "Android and/or iOS application, native or cross-platform, with backend services.",
+  "applicability": ["mobile app", "mobile application", "android", "ios", "iphone", "play store", "app store", "flutter", "react native", "kotlin", "swift", "app for android", "app for iphone", "smartphone app"],
+  "decisions": [
+    {
+      "key": "platforms",
+      "title": "Platforms and technology approach",
+      "category": "technical",
+      "priority": "blocker",
+      "description": "Which platforms (Android, iOS, both) and whether a cross-platform framework is acceptable.",
+      "why_it_matters": "Supporting one or both platforms and native vs cross-platform changes cost, timeline and testing effort significantly.",
+      "question": "Should the app launch on Android, iOS or both, and is a cross-platform build (Flutter or React Native) acceptable or do you need native apps?",
+      "match_keywords": ["android", "ios", "iphone", "both platforms", "flutter", "react native", "cross-platform", "cross platform", "native", "kotlin", "swift", "play store", "app store"]
+    },
+    {
+      "key": "core_features",
+      "title": "Core app features and screens",
+      "category": "functional",
+      "priority": "blocker",
+      "description": "The specific list of features and screens for the first release.",
+      "why_it_matters": "Mobile scope is feature-driven; without a prioritised list the estimate and release plan cannot be fixed.",
+      "question": "What are the must-have features and screens for the first version, in priority order?",
+      "match_keywords": ["feature", "features", "screen", "screens", "module", "modules", "chat", "feed", "search", "booking", "catalog", "dashboard", "news", "profile"]
+    },
+    {
+      "key": "authentication",
+      "title": "User accounts and login methods",
+      "category": "authentication",
+      "priority": "high",
+      "description": "How users sign up and log in (phone OTP, email, Google, Apple) and whether accounts are needed at all.",
+      "why_it_matters": "Login choice affects backend work, store review requirements (Sign in with Apple) and user onboarding.",
+      "question": "How should users sign in — phone OTP, email and password, Google, Apple — or should the app work without accounts?",
+      "match_keywords": ["login", "log in", "signup", "sign up", "sign in", "otp", "google login", "apple", "auth", "account", "accounts", "register"]
+    },
+    {
+      "key": "backend_data",
+      "title": "Backend, data and sync",
+      "category": "technical",
+      "priority": "high",
+      "description": "Whether a backend is needed, where data is stored and how data syncs between devices.",
+      "why_it_matters": "Most apps need a backend (APIs, database, storage); the choice affects hosting cost and timeline.",
+      "question": "Does the app need a backend server and database (for user data, content or orders), and do you already have one or should it be built and hosted as part of the project?",
+      "match_keywords": ["backend", "api", "database", "server", "sync", "cloud", "firebase", "supabase", "aws", "data storage", "real-time", "realtime"]
+    },
+    {
+      "key": "notifications",
+      "title": "Push notifications",
+      "category": "functional",
+      "priority": "medium",
+      "description": "Which events should trigger push notifications and who sends them.",
+      "why_it_matters": "Push needs device tokens, a notification service and admin controls; it is often forgotten until late.",
+      "question": "Should the app send push notifications — for what events (orders, messages, reminders, offers) — and who will send them?",
+      "match_keywords": ["notification", "notifications", "push", "alert", "alerts", "fcm", "reminder", "reminders"]
+    },
+    {
+      "key": "in_app_payments",
+      "title": "Payments and purchases inside the app",
+      "category": "commerce",
+      "priority": "high",
+      "applies_when": {"any_keywords": ["payment", "pay", "purchase", "buy", "subscription", "premium", "paid", "booking fee", "wallet", "checkout", "order", "in-app", "billing", "monetise", "monetize", "earn"]},
+      "description": "Whether users pay inside the app, for what, and which payment method or store billing is used.",
+      "why_it_matters": "Apple and Google require in-app billing for digital goods; physical goods use a payment gateway. This affects fees and review approval.",
+      "question": "Will users pay inside the app? If yes, for what (physical goods, bookings, subscriptions or digital content), and do you have a payment gateway or Play/App Store billing account?",
+      "match_keywords": ["payment", "payments", "pay", "subscription", "in-app purchase", "razorpay", "stripe", "play billing", "app store billing", "checkout", "wallet", "premium plan"]
+    },
+    {
+      "key": "offline",
+      "title": "Offline behaviour",
+      "category": "non_functional",
+      "priority": "medium",
+      "description": "Whether the app must work without internet and how data syncs when back online.",
+      "why_it_matters": "Offline support is a substantial engineering effort and changes the data architecture.",
+      "question": "Must the app work offline, or is an internet connection always available for your users?",
+      "match_keywords": ["offline", "no internet", "without internet", "sync when online", "local storage"]
+    },
+    {
+      "key": "app_store",
+      "title": "App store publishing and accounts",
+      "category": "technical",
+      "priority": "high",
+      "description": "Who owns the developer accounts, store listing assets and release process.",
+      "why_it_matters": "Google Play and Apple Developer accounts have fees and review timelines; Apple requires an organisation enrolment for businesses.",
+      "question": "Do you already have Google Play and Apple Developer accounts, and should the project include store listing preparation and submission?",
+      "match_keywords": ["play store", "app store", "publish", "publishing", "release", "submit", "submission", "developer account", "deploy"]
+    },
+    {
+      "key": "design_assets",
+      "title": "Design, branding and UI ownership",
+      "category": "design",
+      "priority": "medium",
+      "description": "Whether UI/UX design, logo and brand assets are included or already exist.",
+      "why_it_matters": "Design deliverables (wireframes, screens, app icon, splash screen) are a distinct phase and cost.",
+      "question": "Do you already have a brand style, logo and screen designs, or should UI/UX design and branding assets be part of the project?",
+      "match_keywords": ["design", "ui", "ux", "figma", "wireframe", "wireframes", "logo", "brand", "branding", "mockup", "prototype"]
+    },
+    {
+      "key": "maintenance",
+      "title": "Updates and maintenance after launch",
+      "category": "non_functional",
+      "priority": "medium",
+      "description": "Who maintains the app and handles OS updates and store compliance after launch.",
+      "why_it_matters": "Mobile OS updates regularly break apps; an unmaintained app can be removed from stores.",
+      "question": "Who will maintain the app after launch (OS updates, bug fixes, store compliance), and is an ongoing support plan expected?",
+      "match_keywords": ["maintenance", "support", "updates", "amc", "retainer"]
+    }
+  ],
+  "recommendations": [
+    {"key": "analytics", "title": "App analytics", "description": "Track installs, retention and key in-app events.", "rationale": "Essential for improving an app after launch but optional for v1.", "priority": "medium", "applies_when": null, "match_keywords": ["analytics", "firebase analytics", "mixpanel"]},
+    {"key": "crash_reporting", "title": "Crash reporting", "description": "Automatically capture crashes and errors from user devices.", "rationale": "Strongly recommended before public release.", "priority": "medium", "applies_when": null, "match_keywords": ["crash", "crashlytics", "sentry"]},
+    {"key": "onboarding", "title": "Onboarding screens", "description": "Short walkthrough that explains the app's value on first launch.", "rationale": "Improves activation; optional.", "priority": "medium", "applies_when": null, "match_keywords": ["onboarding", "walkthrough", "tutorial"]},
+    {"key": "deep_links", "title": "Deep links and sharing", "description": "Open specific screens from links and share content to WhatsApp/social.", "rationale": "Helpful for growth; optional.", "priority": "medium", "applies_when": null, "match_keywords": ["deep link", "deep links", "share", "referral"]},
+    {"key": "admin_panel", "title": "Web admin panel", "description": "A browser dashboard to manage app content and users.", "rationale": "Often needed if content changes frequently.", "priority": "medium", "applies_when": null, "match_keywords": ["admin panel", "admin dashboard", "cms", "backend panel"]}
+  ],
+  "priority_rules": [
+    {"decision": "in_app_payments", "priority": "blocker", "when_confirmed_any": ["payment", "checkout", "subscription", "in-app purchase", "pay"]},
+    {"decision": "authentication", "priority": "blocker", "when_confirmed_any": ["login", "account", "profile", "signup", "sign up", "user accounts"]},
+    {"decision": "backend_data", "priority": "blocker", "when_confirmed_any": ["login", "account", "order", "chat", "booking", "data", "sync", "store"]},
+    {"decision": "notifications", "priority": "high", "when_confirmed_any": ["chat", "message", "order", "reminder", "alert"]}
+  ]
+}

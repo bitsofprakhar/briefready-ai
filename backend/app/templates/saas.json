@@ -1,0 +1,122 @@
+{
+  "key": "saas",
+  "name": "SaaS product",
+  "description": "Subscription-based web application with user accounts, plans and recurring billing.",
+  "applicability": ["saas", "subscription", "subscribers", "dashboard", "multi-tenant", "multi tenant", "web app", "web application", "platform", "portal", "crm", "b2b software", "monthly plan", "plans", "free trial", "workspace", "team members", "management system"],
+  "decisions": [
+    {
+      "key": "plans_pricing",
+      "title": "Plans, limits and pricing model",
+      "category": "commerce",
+      "priority": "blocker",
+      "description": "Which subscription tiers exist, what each includes, and what limits (users, records, storage) apply.",
+      "why_it_matters": "Plan entitlements drive database design, feature gating and billing integration.",
+      "question": "Which subscription plans will you offer, what does each plan include, and what limits apply per plan (users, projects, storage)?",
+      "match_keywords": ["plan", "plans", "pricing", "tier", "tiers", "free", "trial", "subscription", "monthly", "yearly", "annual", "per user", "seats", "limits"]
+    },
+    {
+      "key": "billing",
+      "title": "Billing and payment provider",
+      "category": "commerce",
+      "priority": "blocker",
+      "depends_on": ["plans_pricing"],
+      "description": "How customers are charged, which payment/billing provider is used, and how invoices, upgrades and cancellations work.",
+      "why_it_matters": "Recurring billing (subscriptions, trials, dunning, tax invoices) is complex and depends on a provider account.",
+      "question": "How should customers be billed — monthly or annual, card only or UPI too — and which provider will you use (Razorpay, Stripe, Paddle), and do you already have an account?",
+      "match_keywords": ["billing", "payment", "razorpay", "stripe", "paddle", "card", "recurring", "invoice", "invoices", "checkout", "pay", "upi", "gst"]
+    },
+    {
+      "key": "tenancy",
+      "title": "Workspace and team model",
+      "category": "functional",
+      "priority": "high",
+      "description": "Whether accounts are individual or team workspaces, and what roles and permissions exist.",
+      "why_it_matters": "Multi-tenant workspaces, invitations and roles substantially affect the data model and permissions.",
+      "question": "Is each customer a single user, or can they invite team members into a shared workspace? If teams are supported, which roles are needed (e.g. owner, admin, member)?",
+      "match_keywords": ["team", "teams", "workspace", "workspaces", "organisation", "organization", "company", "members", "roles", "permissions", "multi-tenant", "invite"]
+    },
+    {
+      "key": "onboarding_auth",
+      "title": "Signup, login and onboarding",
+      "category": "authentication",
+      "priority": "high",
+      "description": "How users sign up (email, Google, SSO), verify email, reset passwords and start a trial.",
+      "why_it_matters": "Authentication options (especially SSO) and trial rules affect security, timeline and enterprise sales.",
+      "question": "How should users sign up and log in (email and password, Google, magic link, SSO), and is a free trial required?",
+      "match_keywords": ["signup", "sign up", "register", "login", "log in", "google login", "sso", "oauth", "trial", "onboarding", "password"]
+    },
+    {
+      "key": "core_workflow",
+      "title": "Core product workflow",
+      "category": "functional",
+      "priority": "blocker",
+      "description": "The main job the product does for the user, end to end, for the first release.",
+      "why_it_matters": "Everything else (billing, plans, admin) wraps around the core workflow; it must be defined before estimation.",
+      "question": "What is the single most important workflow a user must complete in the product, step by step, for the first release?",
+      "match_keywords": ["workflow", "core", "feature", "features", "mvp", "first version", "main", "dashboard", "track", "manage", "create", "generate", "analyse", "analyze"]
+    },
+    {
+      "key": "admin_backoffice",
+      "title": "Internal admin and support tools",
+      "category": "admin",
+      "priority": "medium",
+      "description": "What your internal team needs to see and do (manage accounts, refunds, impersonate, view usage).",
+      "why_it_matters": "Customer support is slow without an internal admin; it is often underestimated.",
+      "question": "What does your internal team need to do in an admin back office (view accounts, change plans, issue refunds, view usage)?",
+      "match_keywords": ["admin", "back office", "backoffice", "internal", "support", "impersonate", "super admin"]
+    },
+    {
+      "key": "email_notifications",
+      "title": "Transactional emails and notifications",
+      "category": "functional",
+      "priority": "medium",
+      "description": "Which emails (welcome, receipts, password reset, alerts) and in-app notifications are sent.",
+      "why_it_matters": "Transactional email requires a sending domain and provider setup; missing receipts cause support tickets.",
+      "question": "Which emails should the product send automatically (welcome, receipts, payment failures, usage alerts), and do you have a sending domain?",
+      "match_keywords": ["email", "emails", "notifications", "notification", "receipt", "sendgrid", "ses", "postmark", "reminder", "alerts"]
+    },
+    {
+      "key": "integrations",
+      "title": "Third-party integrations",
+      "category": "integration",
+      "priority": "medium",
+      "description": "Which external tools the product must connect with (Slack, CRM, Zapier, calendar, etc.).",
+      "why_it_matters": "Each integration needs API credentials, error handling and ongoing maintenance.",
+      "question": "Which third-party tools must the product integrate with at launch (e.g. Slack, Google Calendar, CRM, Zapier), and do you have accounts for them?",
+      "match_keywords": ["integration", "integrations", "slack", "zapier", "hubspot", "salesforce", "crm", "calendar", "api", "webhook", "webhooks", "google", "microsoft"]
+    },
+    {
+      "key": "data_security",
+      "title": "Data privacy, security and compliance",
+      "category": "legal_compliance",
+      "priority": "high",
+      "description": "What customer data is stored, where it is hosted, and whether compliance (GDPR, data residency, encryption) is required.",
+      "why_it_matters": "Enterprise buyers ask about security and data location early; compliance work can dominate scope.",
+      "question": "What customer data will be stored, where should it be hosted, and do you need specific compliance such as GDPR, SOC 2 or data residency in India?",
+      "match_keywords": ["gdpr", "compliance", "security", "privacy", "data residency", "soc 2", "iso", "encryption", "hipaa", "india data", "data protection", "audit"]
+    },
+    {
+      "key": "hosting_scaling",
+      "title": "Hosting, uptime and scaling targets",
+      "category": "technical",
+      "priority": "medium",
+      "description": "Expected number of customers at launch and the uptime/scaling expectations.",
+      "why_it_matters": "Infrastructure architecture and monthly cost depend on expected load and uptime targets.",
+      "question": "How many customers and concurrent users do you expect in the first 6–12 months, and what uptime should the platform guarantee?",
+      "match_keywords": ["hosting", "host", "aws", "cloud", "uptime", "sla", "scaling", "scale", "users", "traffic", "load"]
+    }
+  ],
+  "recommendations": [
+    {"key": "analytics", "title": "Product analytics and funnel tracking", "description": "Track signups, activation, conversion and churn events.", "rationale": "Needed to improve retention after launch; optional for v1.", "priority": "medium", "applies_when": null, "match_keywords": ["analytics", "mixpanel", "posthog", "amplitude"]},
+    {"key": "usage_limits", "title": "Usage metering and limits", "description": "Track usage against plan limits and prompt upgrades when reached.", "rationale": "Protects infrastructure cost and drives upgrades.", "priority": "medium", "applies_when": null, "match_keywords": ["usage", "limits", "metering", "quota"]},
+    {"key": "audit_log", "title": "Audit log", "description": "Record who changed what inside workspaces.", "rationale": "Important for team plans and enterprise buyers.", "priority": "medium", "applies_when": null, "match_keywords": ["audit", "audit log", "activity log"]},
+    {"key": "api_access", "title": "Public API and webhooks", "description": "Let customers integrate programmatically.", "rationale": "Valuable for higher-tier plans; optional.", "priority": "medium", "applies_when": null, "match_keywords": ["public api", "api access", "developer api", "webhooks"]},
+    {"key": "help_docs", "title": "Help centre and documentation", "description": "Customer-facing guides and FAQs.", "rationale": "Reduces support load; optional.", "priority": "medium", "applies_when": null, "match_keywords": ["documentation", "docs", "help centre", "help center", "knowledge base", "faq"]}
+  ],
+  "priority_rules": [
+    {"decision": "billing", "priority": "blocker", "when_confirmed_any": ["payment", "subscription", "billing", "paid plan", "pricing", "stripe", "razorpay"]},
+    {"decision": "core_workflow", "priority": "blocker", "when_confirmed_any": ["dashboard", "platform", "saas", "web app", "portal"]},
+    {"decision": "tenancy", "priority": "high", "when_confirmed_any": ["team", "teams", "workspace", "organisation", "organization", "roles", "members"]},
+    {"decision": "data_security", "priority": "high", "when_confirmed_any": ["enterprise", "customer data", "personal data", "compliance", "gdpr", "health", "finance", "payments"]}
+  ]
+}
