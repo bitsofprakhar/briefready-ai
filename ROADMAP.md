@@ -146,6 +146,16 @@ code is written, tested and verified locally.
 
 ---
 
+## 2026-12-21 (later) — AWS account correction: old account cleaned up, new account authenticated but blocked by AWS activation
+
+- [x] Old account `983149533902`: BriefReady AI EC2 instance `i-04d58ff9453eb10ec` terminated; root volume `vol-04adfff1207f7dd74` verified deleted; Elastic IP `eipalloc-03af97e583ca0e8ff` (65.0.52.163) released; security group `sg-00f69d9959e65146d` deleted; key pair `briefready-ai` deleted; residual check across 4 regions: 0 instances / volumes / EIPs / BriefReady SGs / key pairs. Old account will never be used again.
+- [x] New project account `708669519031` authenticated via AWS CLI v2.34 `aws login --profile briefready --region ap-south-1` (console-credential sign-in; IAM Identity Center not needed). `aws sts get-caller-identity --profile briefready` → account `708669519031` (role `AccountFullAccessRole`).
+- [x] Verified in the new account: Free Tier plan state = `FREE`, $100 credits, expiry 2027-06-21; organization `o-fxhj0fpgat` master `557825562726`; account "New Project", state ACTIVE, created 2026-12-21 17:09 UTC.
+- [ ] **BLOCKED (AWS-side):** `accountPlanStatus: NOT_STARTED` and every service call returns `OptInRequired`/`NotSignedUp`; SCP `p-vdfazk20` explicitly denies `ec2:RunInstances`, `ec2:Create*`, `s3:CreateBucket`, `lambda:CreateFunction`, `rds:CreateDBInstance`, `sns:CreateTopic`, `cloudwatch:PutMetricAlarm`, etc. `freetier upgrade-account-plan --account-plan-type FREE` → `ResourceNotFoundException: Account information for accountId [708669519031] not found`. Support API from the member account → `SubscriptionRequiredException`. Known AWS issue for Organizations-created member accounts stuck in incomplete free-plan sign-up; needs an AWS Support case from the management account. Do not upgrade the plan.
+- [ ] Redeploy on new account (same config: `t4g.micro` ap-south-1, 20 GB gp3, Elastic IP, Caddy + Let's Encrypt via DuckDNS `briefready-ai.duckdns.org`) once AWS activates the account — the application code is unchanged, no rebuild needed.
+
+---
+
 ## 2026-12-21 — Final day: live-AI quality fixes, production stack, GitHub publication
 
 ### Live-Gemini defects found by re-running the 12 real-world requests and fixed (each has a regression test in `tests/test_live_regressions.py`)
