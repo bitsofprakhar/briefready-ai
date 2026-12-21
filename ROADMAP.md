@@ -131,8 +131,10 @@ code is written, tested and verified locally.
 - [x] Production Dockerfiles (multi-stage frontend), Compose, Caddyfile
 - [x] Production stack verified locally (images built, both containers healthy, SPA + `/api` through Caddy, structured 422, security headers, backend port not published)
 - [x] `docs/DEPLOYMENT.md` written: instance sizing (t3.micro), security groups, Docker install, env, DNS, HTTPS, verification, updates, expected costs (~US$10–12/month), troubleshooting
-- [ ] Ubuntu EC2 provisioned, Docker installed, stack started (requires user AWS access/approval)
-- [ ] Domain + HTTPS verified from public network (requires user domain/DNS)
+- [x] Production stack re-verified locally on 2026-12-21 with the real Gemini key: live analysis through Caddy (`/api/analyze`), evidence verified, security headers, port 8000 not published, structured `ai_unavailable` 503 during a Gemini provider demand spike
+- [x] ARM64 (Graviton, `t4g.micro`) images build and run under emulation — cheapest viable instance type confirmed
+- [ ] Ubuntu EC2 provisioned, Docker installed, stack started (awaiting user approval of the cost plan below)
+- [ ] Domain + HTTPS verified from public network (free DuckDNS subdomain + Caddy Let's Encrypt; awaiting user's DuckDNS token)
 
 ## Phase 14 — GitHub and hackathon submission
 
@@ -141,6 +143,49 @@ code is written, tested and verified locally.
 - [x] Screenshots captured from the running app into `docs/screenshots/` (real pipeline + controlled extraction fixture; to be refreshed from the live keyed deployment)
 - [ ] Public GitHub repository published (requires user approval)
 - [ ] Round 2 submission PDF exported from `docs/SUBMISSION_PDF_CONTENT.md` with the final URLs (requires user approval)
+
+---
+
+## 2026-12-21 — Final day: live-AI quality fixes, production stack, GitHub publication
+
+### Live-Gemini defects found by re-running the 12 real-world requests and fixed (each has a regression test in `tests/test_live_regressions.py`)
+
+- [x] A named payment vendor (Razorpay/Stripe/…) in the request no longer makes a description that says "payments/checkout" an `unsupported_addition`
+- [x] "sign up with phone OTP" is no longer flagged as inventing "authentication" (paraphrase group now includes sign/register)
+- [x] A quote made only of generic filler words ("for my business") can no longer confirm a requirement ("Business Solution" bug)
+- [x] Client-supplied inputs ("We will provide all text and photos") are no longer listed as deliverables
+- [x] Verified integrations not covered by another requirement (e.g. "Payment through UPI.") are promoted into confirmed scope instead of being lost
+- [x] "inspired by" without a named reference gets a specific question instead of "Could you clarify what you mean by 'inspired by'?"
+- [x] "What do 'classy' mean…" grammar fixed (does/do)
+- [x] Unsupported-addition questions no longer contain ".." or the awkward "To confirm … What exact details"
+- [x] Unlinked AI open questions that duplicate a rule-generated question (Diwali date asked twice) are dropped
+- [x] Brief wording: "duration: quickly" → needs to be delivered "quickly"; event-anchored deadlines labelled "exact calendar date to be confirmed"; integrations no longer print "— > quote"; preferences/integrations use inline quotes
+- [x] Frontend formats event-anchored deadlines and verified-only flexibility correctly
+
+### Reliability under Gemini provider demand spikes (observed live on 2026-12-21: 503 "model is currently experiencing high demand")
+
+- [x] Exponential backoff widened to 2s/4s/8s/16s within a total ~100 s budget (below Caddy's 120 s read timeout)
+- [x] Optional `GEMINI_FALLBACK_MODELS` chain (default `gemini-3.5-flash-lite,gemini-3.1-flash-lite`): used when the primary model is unavailable/exhausted or not found for the key (404 skips straight to the next model); credential errors do not fall back
+- [x] Newer-family models are called without `thinking_budget` (they reject `thinking_budget=0` with 400)
+- [x] Transport-level errors classified as `ai_unavailable` (retryable); streaming error path now logs `analysis_failed`
+- [x] Verified live: with the primary model returning 503, the fallback chain completed an analysis on attempt 8 (`gemini-3.1-flash-lite`)
+
+### Verification status at end of 2026-12-21 (local, before AWS)
+
+- [x] Backend deterministic tests: **145 passed** (`pytest --ignore=tests/test_live_gemini.py`)
+- [x] Live Gemini pipeline tests: **4 passed** (`tests/test_live_gemini.py`)
+- [x] `ruff check app tests`: clean
+- [x] Frontend: `typecheck` clean, `eslint` clean, `build` succeeds, `vitest` **27 passed**
+- [x] Production Docker stack rebuilt with the new backend; both containers healthy; live analysis through Caddy
+- [x] Live browser E2E through the production Caddy stack (`node scripts/e2e_live.mjs http://localhost`): 26/27 passed before the provider spike exhausted all models on the re-analysis step; E2E script now reports an error state explicitly instead of timing out
+- [x] Public GitHub repository published and verified accessible without authentication: https://github.com/bitsofprakhar/briefready-ai
+
+### Awaiting user approval (cost plan in `docs/DEPLOYMENT.md` §11)
+
+- [ ] AWS: billing/free-tier APIs are not permitted for this IAM user (`freetier:*`, `ce:*`, `budgets:*`, `aws-portal:*` all implicit-deny) → user checks Free Tier / credits / Budgets in the console
+- [ ] Provision EC2 `t4g.micro` (ap-south-1, ARM64, on-demand): EC2 US$4.09 + 20 GB gp3 US$1.82 + public IPv4 US$3.65 = **≈US$9.56/month** (data transfer negligible)
+- [ ] DuckDNS subdomain (user creates; free) + Caddy automatic Let's Encrypt HTTPS
+- [ ] Billing protection: this IAM user cannot manage Budgets (`budgets:*` implicit deny) — user sets the budget alert in the AWS console
 
 ---
 

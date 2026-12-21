@@ -40,3 +40,7 @@ Thumbs.db
 
 # Local screenshot helper deps (not part of the product)
 scripts/.shotdeps/
+
+# Local deployment secrets (never commit)
+.duckdns.token
+*.pem
