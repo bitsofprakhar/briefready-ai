@@ -153,6 +153,7 @@ code is written, tested and verified locally.
 - [x] Verified in the new account: Free Tier plan state = `FREE`, $100 credits, expiry 2027-06-21; organization `o-fxhj0fpgat` master `557825562726`; account "New Project", state ACTIVE, created 2026-12-21 17:09 UTC.
 - [ ] **BLOCKED (AWS-side):** `accountPlanStatus: NOT_STARTED` and every service call returns `OptInRequired`/`NotSignedUp`; SCP `p-vdfazk20` explicitly denies `ec2:RunInstances`, `ec2:Create*`, `s3:CreateBucket`, `lambda:CreateFunction`, `rds:CreateDBInstance`, `sns:CreateTopic`, `cloudwatch:PutMetricAlarm`, etc. `freetier upgrade-account-plan --account-plan-type FREE` → `ResourceNotFoundException: Account information for accountId [708669519031] not found`. Support API from the member account → `SubscriptionRequiredException`. Known AWS issue for Organizations-created member accounts stuck in incomplete free-plan sign-up; needs an AWS Support case from the management account. Do not upgrade the plan.
 - [ ] Redeploy on new account (same config: `t4g.micro` ap-south-1, 20 GB gp3, Elastic IP, Caddy + Let's Encrypt via DuckDNS `briefready-ai.duckdns.org`) once AWS activates the account — the application code is unchanged, no rebuild needed.
+- [x] AWS Budget created in the new account: `briefready-monthly-limit` (COST, $10/month) with email alerts at 80% actual, 100% forecasted, 100% actual (email prakhardhaundiyal97@gmail.com).
 
 ---
 
