@@ -5,6 +5,9 @@
 
 **Team OneCoder** · CodeWarriors India — Round 2
 
+**Live app (HTTPS, no login):** <https://briefready-ai-production.up.railway.app>
+**Repository:** <https://github.com/bitsofprakhar/briefready-ai>
+
 BriefReady AI turns vague, incomplete or contradictory client messages into evidence-backed project briefs.
 Paste an unstructured request; the product extracts requirements **with exact source quotes**, verifies every
 quote and interpretation in deterministic Python, detects ambiguities, contradictions and missing decisions,
@@ -62,34 +65,42 @@ Captured from the running app with the **real Gemini API** (`docs/screenshots-li
 
 > **Live verification:** all four live Gemini tests pass, 12 real-world client requests were run through the real
 > pipeline (14 bugs found and fixed), and a 27-check browser end-to-end run (`scripts/e2e_live.mjs`) passed against
-> the live stack. Details: [docs/TESTING.md](docs/TESTING.md).
+> the live stack. The same suites were re-run against the **public Railway deployment**
+> (<https://briefready-ai-production.up.railway.app>): **65/65** production API checks (`scripts/verify_production.py`,
+> 5 real-world requests), **27/27** browser E2E checks, and **16/16** mobile/desktop fresh-session checks
+> (`scripts/e2e_public_responsive.mjs`). Details: [docs/TESTING.md](docs/TESTING.md).
 
 ---
 
 ## Architecture
 
+Production runs on **Railway** as a single service: one container serves the FastAPI API and the built React
+SPA on the same origin, behind Railway's HTTPS edge.
+
 ```
 Public user
     │  HTTPS
     ▼
-Caddy (web container) ── static React bundle (/srv) + SPA fallback
-    │  /api/*  (internal Docker network only)
+Railway edge (*.up.railway.app, trusted TLS) ── HTTP → container :$PORT (dynamic PORT)
     ▼
-FastAPI (backend container, port 8000 not published)
-    │
-    ├─ 1. input_processor      validate · normalise · mask PII · injection screen
-    ├─ 2. ai_extractor         Google Gemini · structured JSON · retries/backoff/timeouts
-    ├─ 3. validation_engine    evidence positions · numbers · negations · vague terms · contradictions
-    ├─ 4. intelligence_engine  project templates → missing decisions + optional recommendations
-    ├─ 5. question_engine      linked · deduplicated · Blocker / High / Medium
-    └─ 6. brief_generator      Markdown brief + deliverables from confirmed scope only
+Single Docker container (root Dockerfile, multi-stage)
+    ├─ React production bundle  (/assets hashed + immutable, index.html SPA fallback)
+    └─ FastAPI (/api/*)
+         ├─ 1. input_processor      validate · normalise · mask PII · injection screen
+         ├─ 2. ai_extractor         Google Gemini · structured JSON · retries/backoff/timeouts
+         ├─ 3. validation_engine    evidence positions · numbers · negations · vague terms · contradictions
+         ├─ 4. intelligence_engine  project templates → missing decisions + optional recommendations
+         ├─ 5. question_engine      linked · deduplicated · Blocker / High / Medium
+         └─ 6. brief_generator      Markdown brief + deliverables from confirmed scope only
     │
     ▼
-Gemini API (egress only — GEMINI_API_KEY never reaches the browser)
+Gemini API (egress only — GEMINI_API_KEY is a backend-only service variable, never in the browser)
 ```
 
 Each stage is a separate module; nothing is implemented inside one endpoint or one prompt.
-Full detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For local production verification, the two-container Compose + Caddy stack (`backend/Dockerfile`,
+`frontend/Dockerfile`, `docker-compose.yml`, `deployment/Caddyfile`) is still available.
+Full detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### Technology stack
 
@@ -98,7 +109,8 @@ Full detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Frontend | React 18, TypeScript, Vite 6, Tailwind CSS 3, Lucide React, Framer Motion, react-markdown |
 | Backend | Python 3.12, FastAPI, Pydantic v2, official `google-genai` SDK, Pytest, Ruff |
 | Intelligence | Gemini structured extraction, deterministic validation rules, JSON project templates, question ranking |
-| Deployment | AWS EC2 (Ubuntu), Docker, Docker Compose, Caddy 2 (automatic HTTPS) |
+| Deployment | Railway (single Docker service, dynamic `PORT`, `/api/health` healthcheck, Southeast Asia region, HTTPS `*.up.railway.app` domain) |
+| Local alternative | Docker Compose + Caddy 2 (automatic HTTPS) |
 
 ---
 
@@ -181,10 +193,11 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 | `GEMINI_MAX_RETRIES` | backend | `2` | Retries for rate limit / 5xx / timeout / malformed JSON (exponential backoff). |
 | `GEMINI_THINKING_BUDGET` | backend | `0` | `0` = no model thinking (fastest); `-1` automatic; or a token budget such as `1024`. |
 | `RATE_LIMIT_PER_MINUTE` | backend | `10` | Per-IP limit on `/api/analyze` (in-memory). |
-| `CORS_ORIGINS` | backend | empty | Comma-separated origins. Empty = same-origin only (production via Caddy). |
+| `CORS_ORIGINS` | backend | empty | Comma-separated origins. Empty = same-origin only (production). |
 | `APP_ENV` | backend | `development` | `production` in deployment. |
-| `SITE_ADDRESS` | compose | `http://localhost` | Caddy site address. Set to `briefready.yourdomain.com` for automatic HTTPS. |
-| `VITE_API_BASE_URL` | frontend build | empty | Leave empty: Caddy and the Vite proxy serve `/api` on the same origin. |
+| `FRONTEND_DIST_DIR` | backend | empty | Optional path to the built React bundle. Set to `/app/frontend_dist` in the Railway image so FastAPI serves the SPA + API on one origin. Empty in local dev / Caddy compose stack. |
+| `SITE_ADDRESS` | compose only | `http://localhost` | Caddy site address in the local Compose stack. Not used on Railway. |
+| `VITE_API_BASE_URL` | frontend build | empty | Leave empty: the SPA and `/api` share one origin. |
 
 See `.env.example`, `backend/.env.example`, `frontend/.env.example` and `.env.production.example`.
 
@@ -245,10 +258,28 @@ Interactive docs: `/api/docs`. More: [docs/API.md](docs/API.md).
 
 ---
 
-## Production with Docker Compose
+## Production deployment (Railway)
+
+**Live:** <https://briefready-ai-production.up.railway.app>
+
+- **Single service:** the root `Dockerfile` builds the React bundle (Node stage) and runs FastAPI serving both
+  the SPA and `/api/*` on Railway's dynamic `$PORT` (8080), as a non-root user. No Caddy, no database, no volumes.
+- **Health check:** `GET /api/health` (configured in `railway.toml` and on the service).
+- **Environment:** `GEMINI_API_KEY` (secret, service variable only), `GEMINI_MODEL=gemini-2.5-flash`,
+  `GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite`, `APP_ENV=production`,
+  `FRONTEND_DIST_DIR=/app/frontend_dist`, `RATE_LIMIT_PER_MINUTE=10` (full table in
+  [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+- **Region:** Southeast Asia (Singapore). **Plan:** Railway Free — $0/month, $5 free usage monthly, no card.
+- **Redeploy:** `railway up --detach` from the repo root (CLI linked to project `briefready-ai`), or connect the
+  GitHub repo with `railway service source connect --repo bitsofprakhar/briefready-ai --branch main --service briefready-ai`.
+
+Full Railway runbook (architecture, variables, verification, spending controls, costs, stopping the deployment,
+troubleshooting): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+### Local production stack (alternative)
 
 ```bash
-cp .env.production.example .env     # set GEMINI_API_KEY; set SITE_ADDRESS for a real domain
+cp .env.production.example .env     # set GEMINI_API_KEY
 docker compose up -d --build
 docker compose ps                   # both containers should be "healthy"
 curl http://localhost/api/health
@@ -258,24 +289,24 @@ curl http://localhost/api/health
 - `web` — multi-stage build: Node builds the React bundle, Caddy serves it and reverse-proxies `/api/*` to
   `backend:8000`. With `SITE_ADDRESS=your.domain.com`, Caddy obtains and renews Let's Encrypt certificates.
 
-Verified locally: SPA served through Caddy, `/api/health` reachable only through Caddy, structured 422 from
-`/api/analyze` through Caddy, security headers present, both containers healthy.
-
-Full AWS EC2 guide (instance sizing, security groups, domain, HTTPS, verification, costs):
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
 ---
 
 ## Testing
 
 | Suite | Result (this build) |
 | --- | --- |
-| Backend `pytest` | **138 passed, 0 skipped** (includes 4 live Gemini tests, run with a real key) |
+| Backend `pytest` (deterministic) | **153 passed** (`pytest --ignore=tests/test_live_gemini.py`) |
+| Backend live Gemini tests | **4 passed** (`tests/test_live_gemini.py`, run with a real key) |
 | Backend `ruff check` | clean |
 | Frontend `vitest` | **27 passed** (4 files) |
 | Frontend `tsc -b` / `eslint` / `vite build` | clean / clean / built |
+| Production API checks (`scripts/verify_production.py`) | **65/65 passed** against the public Railway URL |
+| Production browser E2E (`scripts/e2e_live.mjs`) | **27/27 passed** against the public Railway URL |
+| Production mobile + desktop fresh sessions (`scripts/e2e_public_responsive.mjs`) | **16/16 passed** against the public Railway URL |
 
-Live verification: **4/4 live Gemini tests passed**, **12 real-world requests** were run against `gemini-2.5-flash` (14 bugs found and fixed, 19 regression tests added in `tests/test_live_regressions.py`), and a **27-check live browser E2E** (`scripts/e2e_live.mjs`) passed. The backend suite includes **24 diverse realistic requests** (bakery, gym, portfolio, e-commerce, mobile app, AI
+Live verification: **4/4 live Gemini tests passed**, **12 real-world requests** were run against `gemini-2.5-flash`
+(14 bugs found and fixed, 19 regression tests added in `tests/test_live_regressions.py`), and a **27-check live
+browser E2E** (`scripts/e2e_live.mjs`) passed. The backend suite includes **24 diverse realistic requests** (bakery, gym, portfolio, e-commerce, mobile app, AI
 chatbot, SaaS, vague, detailed, contradictions, exclusions, sensitive information, multiple budgets, exact
 deadlines, prompt injection, fabricated quotes, unsupported interpretations, general software) and controlled
 fixtures for fabricated quotes, unsupported interpretations, vague deadlines, irrelevant template requirements,
@@ -299,6 +330,10 @@ duplicate questions and invalid Gemini output. Details and honest gaps: [docs/TE
   `localStorage` only). This is intentional for the MVP.
 - **Project-type selection** is the AI proposal corrected by keyword signals; a request spanning several types
   (e.g. website + booking system) uses the closest template.
+- **Hosting is on Railway's Free plan:** the service sleeps when idle and wakes on the next request (a few
+  seconds cold start). Single replica, 0.5 GB RAM / 1 vCPU; rate limiting is per process.
+- **Extraction latency depends on Gemini availability:** during provider demand spikes the automatic fallback
+  model chain may take 10–40 s per request; occasional `503 ai_unavailable` is possible if all models are down.
 
 ## MVP scope — intentionally not built
 
@@ -313,7 +348,7 @@ multimodal requirement intelligence and scope-change comparison. See [docs/SUBMI
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, data flow, validation rules, templates, design decisions
 - [docs/API.md](docs/API.md) — request/response reference, streaming, error codes
 - [docs/TESTING.md](docs/TESTING.md) — test inventory, corpus, actual results, gaps
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — AWS EC2 + Docker Compose + Caddy runbook
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Railway production runbook (single-service architecture, variables, verification, costs, stopping) + local Docker Compose stack
 - [docs/SECURITY.md](docs/SECURITY.md) — security controls and honest limitations
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — Round 2 submission summary and Round 1 → Round 2 changes
 - [docs/SUBMISSION_PDF_CONTENT.md](docs/SUBMISSION_PDF_CONTENT.md) — content for the Round 2 submission PDF

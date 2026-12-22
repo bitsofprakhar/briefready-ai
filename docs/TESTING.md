@@ -257,3 +257,35 @@ cd backend && .venv/Scripts/python -m pytest                        # 138 passed
 cd backend && .venv/Scripts/python ../scripts/eval_real.py         # 12 live requests
 node scripts/e2e_live.mjs http://localhost:5173                    # 27 browser checks
 ```
+
+---
+
+## Production verification on Railway (2026-12-22)
+
+Target: **https://briefready-ai-production.up.railway.app** (public HTTPS, real Gemini key as a Railway service
+variable, no mocks, fresh browser sessions, no login).
+
+| Check | Script | Result |
+| --- | --- | --- |
+| Public API production checks over 5 real-world requests (vague, contradictory, detailed e-commerce, sensitive data, mobile app) | `python scripts/verify_production.py https://briefready-ai-production.up.railway.app` | **65/65 passed** |
+| Browser end-to-end (sample → live analysis → highlights → decision centre → Copy questions → brief editor → edit → deliverable tick → Copy brief → reload + draft restore → new request) | `node scripts/e2e_live.mjs https://briefready-ai-production.up.railway.app` | **27/27 passed** |
+| Fresh-session mobile (390×844) + desktop (1440×960) responsive checks, validation error handling | `node scripts/e2e_public_responsive.mjs https://briefready-ai-production.up.railway.app` | **16/16 passed** |
+
+What was verified on the public URL:
+
+- `/api/health` → 200 `status: ok`, `ai_configured: true`, `model: gemini-2.5-flash`.
+- SPA at `/` (200 HTML), client-route fallback 200, `/favicon.svg` 200, hashed `/assets/*` 200 with immutable
+  caching, security headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`),
+  HTTP → HTTPS 301 at the Railway edge.
+- Structured errors: 422 `invalid_input` (too short, malformed body), 413 `input_too_large`, 404 `not_found`.
+- NDJSON stage streaming works through Railway's edge (stages arrive as each real backend stage completes).
+- Real Gemini extraction, evidence verification at exact character offsets, Confirmed / Needs clarification /
+  Missing classification, ambiguity terms (`modern`, `premium`, `quickly`, `user-friendly`, `around`),
+  contradiction detection ("Online payments requested but website payments ruled out") with prioritised question,
+  project-specific missing decisions, exact source quotations, deliverables derived only from confirmed scope,
+  prioritised questions, structured brief, original request preserved verbatim.
+- Sensitive-data masking before the AI call: email, phone and Stripe-style secret key masked (`EMAIL`, `PHONE`,
+  `APIKEY`); the unmasked original request is returned to the user only.
+- Logs contain structured metadata only (no client text, PII or secrets); the public JS bundle contains no API key.
+- Local regression after deployment changes: backend **153 deterministic tests passed**, ruff clean, frontend
+  **27 tests passed**, typecheck/lint/build clean.

@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="", alias="CORS_ORIGINS")
     rate_limit_per_minute: int = Field(default=10, alias="RATE_LIMIT_PER_MINUTE")
     app_env: str = Field(default="development", alias="APP_ENV")
+    # Optional: directory containing the built React bundle (index.html + assets).
+    # Set in the single-service (Railway) image so FastAPI serves the SPA and the API
+    # on the same origin. Empty in local development and in the Caddy compose stack.
+    frontend_dist_dir: str = Field(default="", alias="FRONTEND_DIST_DIR")
 
     @field_validator("gemini_model")
     @classmethod

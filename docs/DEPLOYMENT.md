@@ -1,210 +1,195 @@
-# AWS EC2 Deployment Guide
+# Deployment Guide — Railway (production) + local Docker Compose
 
-Target topology (single Ubuntu EC2 instance):
+**Live production URL:** <https://briefready-ai-production.up.railway.app>
+**Repository:** <https://github.com/bitsofprakhar/briefready-ai>
+
+BriefReady AI runs on **Railway** as a **single service**: one container serves the FastAPI backend
+(`/api/*`) and the built React SPA on the same origin over Railway-provided HTTPS. No Caddy, no separate
+web service, no database, no volumes.
 
 ```
-Public user ── HTTPS (443) ──► Caddy (web container) ──► React static bundle (/srv)
-                                      │
-                                      └── /api/* ──► FastAPI (backend container :8000, internal network only)
-                                                          │
-                                                          └──► Google Gemini API (egress, HTTPS)
+Public user ── HTTPS (443) ──► Railway edge (TLS, *.up.railway.app)
+                                     │  HTTP → container :$PORT
+                                     ▼
+                         Single container (Dockerfile at repo root)
+                           ├── FastAPI /api/*        (backend, port from $PORT)
+                           ├── React bundle (/assets, index.html)  ← built in stage 1
+                           └──► Google Gemini API (egress, HTTPS)
 ```
 
-> **Status:** the production stack (Dockerfiles, Compose, Caddyfile) has been built and verified **locally**.
-> Nothing has been provisioned on AWS yet. Provisioning EC2 and pointing a domain require your AWS account,
-> domain/DNS access and approval for the (small) cost — see [Costs](#expected-costs).
+> The earlier AWS EC2 plan was abandoned because the new AWS account stayed blocked in
+> `NOT_STARTED` free-plan activation. Nothing is provisioned on AWS.
 
 ---
 
-## 1. Prerequisites
+## 1. What is deployed
 
-- AWS account with permission to create an EC2 instance, security group and (optionally) an Elastic IP.
-- A domain (or subdomain) whose DNS you control, e.g. `briefready.yourdomain.com`.
-- A Google Gemini API key.
-- The repository pushed to GitHub (see [section 10](#10-push-the-repository)).
-
-## 2. Choose the instance
-
-| Item | Recommendation | Why |
+| Piece | Where | Notes |
 | --- | --- | --- |
-| AMI | Ubuntu Server 24.04 LTS (x86_64) | Long-term support, current Docker packages |
-| Instance type | **t3.micro** (2 vCPU burstable, 1 GiB RAM) | The backend is stateless I/O-bound (waiting on Gemini); the images are ~300 MB + ~70 MB and memory use is low. `t3.small` (2 GiB) is a comfortable upgrade if you add traffic or a second worker. |
-| Storage | 20 GB gp3 | Docker images, logs, Caddy certificates |
-| Region | Closest to your users (e.g. `ap-south-1` Mumbai for India) | Latency; also check Gemini API region availability |
+| Image | Root `Dockerfile` (multi-stage) | Stage 1: `node:22-alpine` builds the Vite bundle. Stage 2: `python:3.12-slim` installs `backend/requirements.txt`, copies `backend/app` and the bundle to `/app/frontend_dist`. Runs as non-root `appuser`. |
+| Frontend + API | Same container, same origin | `FRONTEND_DIST_DIR=/app/frontend_dist` makes FastAPI serve the SPA with client-route fallback; `/api/*` routes take precedence and unknown `/api/*` paths still return the structured JSON 404. |
+| Port | Dynamic `$PORT` | Railway injects `PORT` (8080). Start command: `uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=* --no-access-log`. |
+| Health check | `GET /api/health` | Configured as the Railway healthcheck path (120 s window). |
+| Region | Southeast Asia (Singapore) | Closest Railway region to India; `railway scale southeast-asia=1`. |
+| Domain | `briefready-ai-production.up.railway.app` | Railway-generated `*.up.railway.app` domain, trusted HTTPS, HTTP → HTTPS 301 at the edge. No custom domain, no DuckDNS. |
+| Config as code | `railway.toml` | Builder `DOCKERFILE`, healthcheck path, restart policy, 1 replica. (Railway also stores these settings on the service instance.) |
+| Secrets | Railway service variables | `GEMINI_API_KEY` is set as a service variable (backend-only, never baked into the image or frontend bundle). |
 
-**Measured basis:** production images are `briefready-backend` ≈ 298 MB and `briefready-web` ≈ 70 MB; the local
-production stack ran both containers healthy well within 1 GiB. (No production load test has been run yet —
-re-check memory with `docker stats` after the first live deployment and move to `t3.small` if needed.)
+## 2. Railway project layout
 
-## 3. Security group
+- Workspace: `bitsofprakhar's Projects` — **Free plan** ($0/month, no credit card, $5 free usage per month,
+  1 project, 3 services per project, 1 vCPU / 0.5 GB RAM per service).
+- Project: `briefready-ai`
+- Environment: `production`
+- Service: `briefready-ai`
 
-| Direction | Port | Source | Purpose |
-| --- | --- | --- | --- |
-| Inbound | 22 (SSH) | **Your IP /32 only** | Administration |
-| Inbound | 80 (HTTP) | 0.0.0.0/0, ::/0 | ACME challenge + redirect to HTTPS |
-| Inbound | 443 (HTTPS) | 0.0.0.0/0, ::/0 | Public app (TCP and UDP 443 for HTTP/3) |
-| Outbound | 443 | 0.0.0.0/0 | Gemini API, OS/Docker updates, Let's Encrypt |
+### Service variables
 
-Do **not** open port 8000 — the backend is not published by Compose and is reachable only on the internal
-Docker network.
+| Variable | Value |
+| --- | --- |
+| `GEMINI_API_KEY` | *(secret — set from the local `.env`, never committed)* |
+| `GEMINI_MODEL` | `gemini-2.5-flash` |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite` |
+| `MAX_INPUT_CHARS` | `12000` |
+| `GEMINI_TIMEOUT_SECONDS` | `45` |
+| `GEMINI_MAX_RETRIES` | `2` |
+| `GEMINI_THINKING_BUDGET` | `0` |
+| `RATE_LIMIT_PER_MINUTE` | `10` |
+| `APP_ENV` | `production` |
+| `CORS_ORIGINS` | *(empty — same origin)* |
+| `FRONTEND_DIST_DIR` | `/app/frontend_dist` |
 
-## 4. Launch the instance (console or CLI)
+Railway injects `PORT`, `RAILWAY_PUBLIC_DOMAIN`, etc. automatically.
 
-Console: EC2 → Launch instance → Ubuntu 24.04 LTS → t3.micro → 20 GB gp3 → security group as above → create or
-reuse a key pair (`.pem`).
+## 3. Deploying / redeploying
 
-CLI equivalent (replace the AMI id, key name, region and your IP):
-
-```bash
-aws ec2 run-instances \
-  --region ap-south-1 \
-  --image-id ami-0f58b397bc5c1f2e8 \
-  --instance-type t3.micro \
-  --key-name briefready-key \
-  --security-group-ids sg-xxxxxxxx \
-  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":20,"VolumeType":"gp3"}}]' \
-  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=briefready-ai}]'
-```
-
-Optionally allocate and associate an **Elastic IP** so the public address is stable across stops/starts.
-
-## 5. DNS
-
-Create an **A record**: `briefready.yourdomain.com` → EC2 public (Elastic) IP. Wait until it resolves
-(`dig +short briefready.yourdomain.com`). Caddy's automatic HTTPS needs DNS to point at the instance and ports
-80/443 to be open.
-
-## 6. Install Docker and Compose on Ubuntu
+Prerequisites: Railway CLI (`npm install -g @railway/cli`) and `railway login` (browser OAuth).
 
 ```bash
-ssh -i briefready-key.pem ubuntu@<EC2_PUBLIC_IP>
-
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
-  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-sudo apt-get update
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker ubuntu        # log out and back in for this to take effect
-docker --version && docker compose version
+# From the repository root (already linked to project briefready-ai / service briefready-ai)
+railway status
+railway up --detach --message "Describe the change"
+railway deployment list            # wait for status SUCCESS
+railway logs -n 50                 # structured metadata logs only (no client text)
 ```
 
-## 7. Clone and configure
+Or connect the GitHub repository for auto-deploy on push:
 
 ```bash
-git clone https://github.com/<your-org>/briefready-ai.git
-cd briefready-ai
-
-cp .env.production.example .env
-chmod 600 .env
-nano .env
+railway service source connect --repo bitsofprakhar/briefready-ai --branch main --service briefready-ai
 ```
 
-Set at least:
-
-```dotenv
-GEMINI_API_KEY=your-real-gemini-key
-SITE_ADDRESS=briefready.yourdomain.com
-GEMINI_MODEL=gemini-2.5-flash
-RATE_LIMIT_PER_MINUTE=10
-```
-
-`.env` is git-ignored. Never bake the key into an image or commit it.
-
-## 8. Start the stack
-
-```bash
-docker compose up -d --build
-docker compose ps
-```
-
-Expected: `briefready-backend-1` → `Up (healthy)` (port 8000 internal only), `briefready-web-1` →
-`Up (healthy)` publishing `0.0.0.0:80` and `0.0.0.0:443`. On first start Caddy obtains a Let's Encrypt
-certificate for `SITE_ADDRESS` (requires DNS + open 80/443).
-
-## 9. Verify
-
-```bash
-# On the instance
-docker compose ps
-docker compose logs --tail=50 web
-docker compose logs --tail=50 backend
-curl -s https://briefready.yourdomain.com/api/health
-
-# From your machine
-curl -sI https://briefready.yourdomain.com/ | head -20          # 200, HSTS, nosniff, X-Frame-Options
-curl -s https://briefready.yourdomain.com/api/health            # {"status":"ok","ai_configured":true,...}
-curl -s -o /dev/null -w "%{http_code}\n" http://<EC2_PUBLIC_IP>:8000/api/health   # must NOT connect
-```
-
-Then from a **public network** and an **incognito browser**:
-
-1. Open `https://briefready.yourdomain.com` — padlock valid, no login prompt.
-2. Paste a fresh client request (or load a sample) → **Analyse request**.
-3. Watch stages complete one by one (each is a real backend stage report).
-4. Confirm the three sections, select a requirement and see its highlight in the original text, expand
-   "Why this classification?".
-5. Use **Copy questions** in the Decision centre.
-6. Open the **brief editor**, edit the title and a paragraph, tick a deliverable, **Copy brief**, paste elsewhere
-   and confirm the edits are present.
-
-### Updating the app
-
-```bash
-cd ~/briefready-ai
-git pull
-docker compose up -d --build
-```
+> **Windows / Git Bash note:** when setting variables with the CLI, prefix commands with
+> `MSYS_NO_PATHCONV=1` so values like `/app/frontend_dist` are not rewritten to `C:/Program Files/Git/...`.
 
 ### Useful operations
 
 ```bash
-docker compose logs -f --tail=100       # structured metadata logs only (no client text)
-docker stats --no-stream                # memory/CPU — use to confirm instance sizing
-docker compose restart backend
-docker compose down                     # stop (add -v only if you also want to drop Caddy certificates)
+railway status                          # project + service status
+railway deployment list                 # deployment history
+railway logs -n 100                     # runtime logs
+railway logs -b -n 100                  # build logs
+railway metrics --since 6h              # CPU / memory / network / HTTP
+railway usage                           # current usage and estimated bill
+railway variable list --service briefready-ai
+railway domain list --service briefready-ai
+railway domain status <domain-id>       # certificate / DNS sync status
+railway restart                         # restart without rebuilding
+railway redeploy                        # redeploy the latest image
 ```
 
-## 10. Push the repository
-
-The project is not yet a git repository. From the project root:
+## 4. Verification (production)
 
 ```bash
-git init
-git add .
-git status                              # confirm .env / node_modules / .venv are NOT staged
-git commit -m "BriefReady AI — Round 2 MVP"
-git branch -M main
-git remote add origin https://github.com/<your-org>/briefready-ai.git
-git push -u origin main
+URL=https://briefready-ai-production.up.railway.app
+curl -s $URL/api/health                                   # {"status":"ok","ai_configured":true,...}
+curl -sI $URL/ | head -20                                 # 200 HTML, no-cache, security headers
+curl -s -o /dev/null -w "%{http_code}\n" $URL/favicon.svg # 200
+curl -s -o /dev/null -w "%{http_code} -> %{redirect_url}\n" http://briefready-ai-production.up.railway.app/
+                                                          # 301 -> https://...
 ```
 
-Publishing to GitHub is an external action — do it when you are ready (approval required before publishing).
+Automated production checks (run against the public URL, no mocks):
 
-## 11. Expected costs
+```bash
+python scripts/verify_production.py https://briefready-ai-production.up.railway.app
+node scripts/e2e_live.mjs https://briefready-ai-production.up.railway.app
+node scripts/e2e_public_responsive.mjs https://briefready-ai-production.up.railway.app
+```
 
-Approximate on-demand prices (verify current AWS pricing for your region):
+- `verify_production.py` — 5 real-world requests (vague, contradictory, detailed e-commerce, sensitive
+  data, mobile app) through the public API: evidence verification at exact offsets, no unsupported item in
+  confirmed scope, deliverables from confirmed scope only, contradictions, ambiguities, masking, budget/timeline.
+- `e2e_live.mjs` — 27-check browser E2E (sample → analysis → highlights → decision centre → copy questions →
+  brief editor → edit → tick deliverable → copy brief → reload/draft restore → new request).
+- `e2e_public_responsive.mjs` — fresh sessions with no login on mobile (390×844) and desktop (1440×960):
+  no horizontal overflow, validation error preserves input, live analysis, all three classification sections,
+  highlights, decision centre, brief editor, no console page errors. Screenshots go to `docs/screenshots-production/`.
 
-| Resource | Approx. monthly cost |
+## 5. Spending controls and costs
+
+Railway usage-based pricing (Hobby/Free rates, per minute):
+
+| Resource | Rate |
 | --- | --- |
-| EC2 t3.micro on-demand (ap-south-1) | ~US$8–10 |
-| 20 GB gp3 EBS | ~US$2 |
-| Elastic IP (attached to a running instance) | $0 |
-| Data transfer | negligible at demo traffic |
-| **Total** | **≈ US$10–12 / month** (or lower with a Savings Plan / free-tier eligibility) |
+| Memory | $0.000231 / GB / min (≈ $10 / GB / month) |
+| CPU | $0.000463 / vCPU / min (≈ $20 / vCPU / month) |
+| Egress | $0.05 / GB |
 
-Google Gemini API usage on the free tier is subject to rate limits; paid usage is billed per token by Google.
+- **Plan:** Free — $0/month, $5 of free usage each monthly billing period, **no payment method attached**.
+- **Soft limit:** $5 workspace email alert (hard limit minimum on Railway is $10; no card is attached, so
+  charges cannot accrue beyond the free allowance).
+- **Idle behaviour:** Free-plan services sleep when idle (`sleepApplication = true` required by the plan)
+  and wake automatically on the next request (a few seconds cold start).
 
-## 12. Troubleshooting
+**Measured on the live service (first ~5.5 hours, including all production tests):** usage **$0.0010**
+(CPU $0.00013, memory $0.00084, egress $0.00003); average memory ≈ 101 MB (max 174 MB of the 524 MB limit),
+average CPU < 0.01 vCPU (max 0.04 vCPU). At always-awake rates (~0.12 GB RAM + ~0.01 vCPU) that is roughly
+**$0.04–0.05/day**; with idle sleeping it is lower still (observed ≈ **$0.004/day** including a long idle
+period). The $5 monthly free allowance comfortably covers the hackathon judging period.
+
+## 6. Stopping the deployment after the hackathon
+
+Pick one (least destructive first):
+
+1. **Pause the service** (keeps the project and domain): `railway down` removes the latest deployment;
+   to bring it back, `railway up` or `railway redeploy`. Or in the Railway dashboard: service → Settings →
+   remove the deployment / set replicas to 0.
+2. **Delete the service/project** (stops all usage immediately and permanently):
+   `railway delete` (project-level) or Railway dashboard → project `briefready-ai` → Settings → Delete Project.
+3. **Remove the public domain only:** `railway domain delete dc9e6d3c-8846-468d-935f-3396516b3d7b`
+   (service keeps running privately until stopped).
+
+Because the app is stateless (no volumes, no database), deleting the project loses nothing except the
+deployed copy; everything is reproducible from GitHub + the Dockerfile.
+
+## 7. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `web` container restarts, logs mention ACME / certificate | DNS not pointing at the instance, or ports 80/443 blocked | Check the A record and security group; `docker compose logs web` |
-| `/api/health` shows `ai_configured: false` | `GEMINI_API_KEY` missing in `.env` | Set it, then `docker compose up -d` |
-| `429 ai_rate_limited` from `/api/analyze` | Gemini free-tier quota | Wait, lower traffic, or use a billed key / different `GEMINI_MODEL` |
-| `504 ai_timeout` repeatedly | Slow model or network egress blocked | Check outbound 443; raise `GEMINI_TIMEOUT_SECONDS` |
-| `backend` unhealthy | App failed to start | `docker compose logs backend` |
-| Rate limit hits during judging | Many judges behind one NAT share an IP | Raise `RATE_LIMIT_PER_MINUTE` in `.env` and restart |
+| Root URL returns JSON 404 | `FRONTEND_DIST_DIR` wrong/missing (e.g. mangled by Git Bash path conversion) | `MSYS_NO_PATHCONV=1 railway variable set FRONTEND_DIST_DIR=/app/frontend_dist --service briefready-ai` |
+| `/api/health` shows `ai_configured: false` | `GEMINI_API_KEY` missing on the service | `printf '%s' "$KEY" \| railway variable set GEMINI_API_KEY --stdin --service briefready-ai` |
+| Build fails at `npm ci` | `frontend/package-lock.json` out of sync | Run `npm install` locally, commit the lockfile |
+| Healthcheck fails on boot | App not binding `0.0.0.0:$PORT` | Keep the Dockerfile `CMD` using `${PORT:-8000}`; check `railway logs` |
+| `429 ai_rate_limited` | Gemini free-tier quota or provider demand spike | Automatic fallback chain tries `GEMINI_FALLBACK_MODELS`; wait and retry |
+| `503 ai_unavailable` | All Gemini models temporarily unavailable | Retry; check `railway logs` for `ai_extraction_attempt_failed` |
+| First request slow after idle | Free-plan app sleeping | Expected cold start (a few seconds); subsequent requests are fast |
+| 422/413 from `/api/analyze` | Input under 20 chars / over 12,000 chars | Expected validation behaviour |
+
+---
+
+## Local production stack (alternative, Docker Compose + Caddy)
+
+The original two-container stack remains in the repository for local production verification:
+`backend/Dockerfile` (FastAPI, internal port 8000) + `frontend/Dockerfile` (Caddy serving `/srv` and
+reverse-proxying `/api/*`), wired by `docker-compose.yml` and `deployment/Caddyfile`.
+
+```bash
+cp .env.production.example .env     # set GEMINI_API_KEY
+docker compose up -d --build
+docker compose ps                   # both containers should be "healthy"
+curl http://localhost/api/health
+```
+
+`SITE_ADDRESS` in `.env` controls Caddy: `http://localhost` for local verification or a real hostname for
+automatic Let's Encrypt HTTPS. The single-service Railway image does not use Caddy or `SITE_ADDRESS`.

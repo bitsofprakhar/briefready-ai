@@ -5,11 +5,13 @@ Stateless FastAPI service. No database, no authentication, no permanent request 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.routes import analyze, health
@@ -88,7 +90,47 @@ def create_app(settings: Settings | None = None, extractor: AIExtractor | None =
 
     app.include_router(health.router, prefix="/api")
     app.include_router(analyze.router, prefix="/api")
+
+    _mount_frontend(app, settings)
     return app
+
+
+def _mount_frontend(app: FastAPI, settings: Settings) -> None:
+    """Serve the built React SPA from the same origin when FRONTEND_DIST_DIR is set.
+
+    Used by the single-service Railway deployment (one container serves both the SPA and
+    /api). When the directory is absent (local dev, Caddy compose stack) nothing is mounted
+    and the app behaves exactly as before.
+    """
+    dist = Path(settings.frontend_dist_dir).resolve() if settings.frontend_dist_dir else None
+    index_file = dist / "index.html" if dist else None
+    if not dist or not index_file or not index_file.is_file():
+        return
+
+    assets_dir = dist / "assets"
+    if assets_dir.is_dir():
+        # Hashed build assets are immutable (same policy as the Caddyfile).
+        class _AssetFiles(StaticFiles):
+            def file_response(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+                response = super().file_response(*args, **kwargs)
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                return response
+
+        app.mount("/assets", _AssetFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa_fallback(full_path: str):  # type: ignore[no-untyped-def]
+        # API paths keep the structured JSON 404 (never the SPA shell).
+        if full_path == "api" or full_path.startswith("api/"):
+            detail = ErrorDetail(code="not_found", message="The requested endpoint does not exist.", retryable=False)
+            return JSONResponse(status_code=404, content={"error": detail.model_dump()})
+        # Real files inside dist (e.g. favicon.svg) are served directly.
+        if full_path:
+            candidate = (dist / full_path).resolve()
+            if candidate.is_file() and dist in candidate.parents:
+                return FileResponse(candidate)
+        # Everything else is a client-side route: return the SPA shell.
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

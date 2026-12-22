@@ -133,16 +133,66 @@ code is written, tested and verified locally.
 - [x] `docs/DEPLOYMENT.md` written: instance sizing (t3.micro), security groups, Docker install, env, DNS, HTTPS, verification, updates, expected costs (~US$10–12/month), troubleshooting
 - [x] Production stack re-verified locally on 2026-12-21 with the real Gemini key: live analysis through Caddy (`/api/analyze`), evidence verified, security headers, port 8000 not published, structured `ai_unavailable` 503 during a Gemini provider demand spike
 - [x] ARM64 (Graviton, `t4g.micro`) images build and run under emulation — cheapest viable instance type confirmed
-- [ ] Ubuntu EC2 provisioned, Docker installed, stack started (awaiting user approval of the cost plan below)
-- [ ] Domain + HTTPS verified from public network (free DuckDNS subdomain + Caddy Let's Encrypt; awaiting user's DuckDNS token)
+- [x] ~~Ubuntu EC2 provisioned, Docker installed, stack started~~ — **superseded**: AWS account stayed blocked in `NOT_STARTED` free-plan activation; switched to Railway on 2026-12-22
+- [x] ~~Domain + HTTPS verified from public network (DuckDNS + Caddy)~~ — **superseded**: Railway-provided HTTPS domain (`*.up.railway.app`) used instead
+
+## Phase 13b — Railway deployment (final production hosting)
+
+- [x] Railway CLI installed, browser OAuth login completed (account verified, workspace `bitsofprakhar's Projects`)
+- [x] Account eligibility verified: trial had expired; activated Railway **Free plan** ($0/month, $5 free usage/month, no credit card) — account ACTIVE, no paid plan, no subscription
+- [x] Old failed projects from Sep 2025 removed (with user approval) to fit the Free plan's 1-project limit
+- [x] Project `briefready-ai` + service `briefready-ai` created, region Southeast Asia (Singapore)
+- [x] Single-service image: root `Dockerfile` (Node build stage → Python runtime serving FastAPI `/api/*` + built React SPA on one origin), dynamic `${PORT}` binding, non-root user, no secrets baked in
+- [x] Backend SPA serving via `FRONTEND_DIST_DIR` with client-route fallback, immutable `/assets` caching, structured JSON 404 preserved for `/api/*` (`backend/tests/test_single_service.py`, 7 tests)
+- [x] Production variables set (`GEMINI_API_KEY` via stdin, never printed; `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `APP_ENV=production`, `FRONTEND_DIST_DIR=/app/frontend_dist`, rate limit, input limits, CORS empty)
+- [x] Healthcheck `/api/health` (120 s), restart policy `ON_FAILURE` (5 retries), 1 replica, Free-plan required `sleepApplication=true`
+- [x] Deployed via `railway up`; first deployment SUCCESS; public domain `https://briefready-ai-production.up.railway.app` ACTIVE with trusted HTTPS (HTTP → HTTPS 301)
+- [x] Fixed deployment bug: Git Bash MSYS path conversion mangled `FRONTEND_DIST_DIR` to `C:/Program Files/Git/app/frontend_dist`; reset via `MSYS_NO_PATHCONV=1` and verified SPA served
+- [x] Fixed sensitive-data masking gap found in production testing: Stripe-style keys (`sk_test_…`, `sk_live_…`, `rk_…`) now masked (`backend/app/utils/masking.py` + regression test); redeployed and re-verified
+- [x] Spending controls: workspace soft limit $5 (email alert); no payment method attached, hard limit minimum $10 not applicable
+- [x] Cost measured on live service: first ~5.5 h usage $0.0010 (CPU $0.00013, memory $0.00084, egress $0.00003); avg memory ≈101 MB (max 174 MB / 524 MB), avg CPU <0.01 vCPU (max 0.04); estimated ≈$0.04–0.05/day always-awake, lower with idle sleeping
 
 ## Phase 14 — GitHub and hackathon submission
 
-- [x] Complete README: overview, problem, solution, architecture, stack, features, setup, env, AWS, API docs, testing, limitations
-- [x] `docs/` submission pack: `SUBMISSION.md`, `SUBMISSION_PDF_CONTENT.md`, `ARCHITECTURE.md`, `API.md`, `TESTING.md`, `DEPLOYMENT.md`, `SECURITY.md`
-- [x] Screenshots captured from the running app into `docs/screenshots/` (real pipeline + controlled extraction fixture; to be refreshed from the live keyed deployment)
-- [ ] Public GitHub repository published (requires user approval)
-- [ ] Round 2 submission PDF exported from `docs/SUBMISSION_PDF_CONTENT.md` with the final URLs (requires user approval)
+- [x] Complete README: overview, problem, solution, architecture, stack, features, setup, env, Railway deployment, API docs, testing, limitations
+- [x] `docs/` submission pack: `SUBMISSION.md`, `SUBMISSION_PDF_CONTENT.md`, `ARCHITECTURE.md`, `API.md`, `TESTING.md`, `DEPLOYMENT.md` (Railway), `SECURITY.md`
+- [x] Screenshots captured from the running app into `docs/screenshots/` (real pipeline + controlled extraction fixture; production screenshots in `docs/screenshots-production/`)
+- [x] Public GitHub repository published and verified accessible without authentication: https://github.com/bitsofprakhar/briefready-ai
+- [x] README updated with the verified public Railway URL and Railway deployment instructions (2026-12-22)
+- [ ] Round 2 submission PDF exported from `docs/SUBMISSION_PDF_CONTENT.md` with the final URLs (requires user approval; user handles submission personally)
+
+---
+
+## 2026-12-22 — Railway deployment, production verification (final day)
+
+### Deployment
+
+- [x] Switched hosting from AWS (blocked in free-plan activation) to Railway; no AWS resources created or modified
+- [x] Railway account: trial expired → activated **Free plan** (no card, $0/month); account ACTIVE, remaining free usage $5, current usage $0.0010 at time of writing
+- [x] Deleted two old failed projects (`authentic-comfort`, `terrific-perception`, Sep 2025, all deployments FAILED, no domains) with user approval; created project `briefready-ai`
+- [x] Single service `briefready-ai` — one Docker container serves React SPA + FastAPI on dynamic `$PORT`; root `Dockerfile`, `.dockerignore`, `railway.toml`
+- [x] Public HTTPS domain: **https://briefready-ai-production.up.railway.app** (Railway `*.up.railway.app`, trusted TLS, 301 from HTTP)
+- [x] Environment variables set on the service; `GEMINI_API_KEY` backend-only (verified absent from the public JS bundle and logs)
+- [x] Production bug fixed and redeployed: `FRONTEND_DIST_DIR` mangled by Git Bash path conversion; Stripe-style secret-key masking added
+
+### Production verification against the public URL (no mocks)
+
+- [x] `GET /api/health` → 200, `status: ok`, `ai_configured: true`, `model: gemini-2.5-flash`
+- [x] SPA served at `/` (200 HTML), client-route fallback 200, `/favicon.svg` 200, hashed `/assets/*` 200 immutable, security headers present, HTTP → HTTPS 301
+- [x] Error handling: 422 `invalid_input` (too short, malformed body), 413 `input_too_large`, 404 `not_found` structured JSON; input preserved in UI
+- [x] NDJSON stage streaming through Railway edge works (stages arrive as each real backend stage completes)
+- [x] `scripts/verify_production.py`: **65/65 checks passed** over 5 real-world requests (vague, contradictory, detailed e-commerce, sensitive data, mobile app): original request preserved, structured brief, deliverables from confirmed scope only, prioritised questions, missing decisions, exact source quotations at recorded offsets, no unsupported item in confirmed scope, ambiguity terms detected, contradiction detected and prioritised, project type + exclusions + verified budget/timeline, email/phone/API key masked before AI call
+- [x] `scripts/e2e_live.mjs https://briefready-ai-production.up.railway.app`: **27/27 checks passed** (sample → live analysis → highlights linked to requirements → decision centre → Copy questions → brief editor → edit → deliverable tick → Copy brief with latest edits → reload + draft restore → new request)
+- [x] `scripts/e2e_public_responsive.mjs`: **16/16 checks passed** — fresh browser sessions (no login) at mobile 390×844 and desktop 1440×960, no horizontal overflow on all three screens, validation error preserves input, live analysis, all three classification sections, evidence highlight, Decision centre, brief editor, no uncaught page errors
+- [x] Logs contain only structured metadata (no client text, email, phone or keys); no secret committed to git
+- [x] Local regression after changes: backend **153 deterministic tests passed**, ruff clean, frontend **27 tests passed**, typecheck/lint/build clean
+- [x] GitHub repository updated (README public URL + Railway instructions, ROADMAP completion, `docs/DEPLOYMENT.md` Railway runbook, new deployment files)
+
+### Notes / limitations
+
+- Railway Free plan requires `sleepApplication=true`: the service sleeps when idle and wakes on the next request (cold start a few seconds); single replica, 0.5 GB RAM / 1 vCPU.
+- Railway trial credits ($5) were replaced by the Free plan's $5 monthly free usage; no payment method on file, soft limit $5 set, hard limit minimum ($10) not applicable.
+- Gemini provider demand spikes were observed during testing; the fallback chain completed requests in 11–28 s when the primary model was unavailable.
 
 ---
 
@@ -220,5 +270,14 @@ multimodal uploads, agents, unrelated integrations, automatic clarification re-a
 - **Fixture-based UI capture found a real bug:** phone-number digits were counted as multiple budget figures; fixed by
   restricting amount parsing to budget-like sentences and adding a regression test.
 - **`scripts/.shotdeps/`** holds the local Playwright helper used only for screenshots and is git-ignored.
-- **Live verification done:** 4 live tests, 12 live requests, 27-check browser E2E. **Not yet done:** AWS provisioning (needs AWS access + approval),
-  GitHub publication and PDF submission (need approval).
+- **Live verification done:** 4 live tests, 12 live requests, 27-check browser E2E, plus production verification on Railway (65 API checks, 27 browser E2E checks, 16 mobile/desktop fresh-session checks).
+- **Single-service Railway deployment (2026-12-22):** instead of the two-container Caddy stack, Railway runs one
+  Docker image (root `Dockerfile`): FastAPI serves the built React SPA from `FRONTEND_DIST_DIR` and `/api/*` on
+  the same origin, bound to Railway's dynamic `$PORT`; Railway's edge provides trusted HTTPS for the generated
+  `*.up.railway.app` domain. The Compose + Caddy stack remains for local production verification.
+- **Railway Free plan:** the account's trial had expired; the free plan was activated via Railway's
+  `customerCreateFreePlanSubscription` API ($0/month, no card, $5 free usage monthly). Free-plan constraints:
+  1 project per workspace (two old failed Sep-2025 projects were deleted with the user's approval), 1 replica,
+  0.5 GB RAM / 1 vCPU, and `sleepApplication=true` (sleep when idle, wake on request).
+- **Masking fix from production testing:** `sk_test_…` / `sk_live_…` / `rk_…` Stripe-style secret keys are now
+  masked as `APIKEY` placeholders (previously only `sk-…` was matched).
