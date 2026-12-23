@@ -163,6 +163,17 @@ code is written, tested and verified locally.
 
 ---
 
+## 2026-12-23 — Duplicate contradiction fix (production bug)
+
+- [x] Fixed duplicate contradictions: several phrases of the same conflict in one sentence (e.g. "I want online payments **and card payments**, but customers should not be able to pay through the website") each matched a conflict rule and expanded to the identical clause, emitting the same conflict twice (`CON-1` and `CON-2`, identical evidence spans)
+- [x] Deduplication identity is now **normalised conflict type + unordered pair of normalised evidence spans** (each span normalised to the trimmed sentence region containing it), applied both inside `detect_rule_contradictions` and in `_merge_model_contradictions` (so model-proposed duplicates are dropped in either quote order, including short fragment quotes whose conflict type is inferred from the containing sentences)
+- [x] Genuinely distinct contradictions are preserved: different conflict types over the same statements, and same-type conflicts in different sentences
+- [x] Regression tests added: 7 in `backend/tests/test_validation_engine.py` (including the bakery request with conflicting payment **and** customer-account requirements) and 1 pipeline-level test in `backend/tests/test_live_regressions.py`; the accounts conflict is still reported alongside the single payment conflict
+- [x] Backend tests: **161 deterministic passed** (`pytest --ignore=tests/test_live_gemini.py`), **165 passed** including the 4 live Gemini tests; `ruff check app tests` clean; frontend **27 passed**
+- [x] Redeployed to Railway (`railway up --detach`, deployment `f8717f8b` SUCCESS); public URL verified: the bakery payment + customer-account request now returns exactly 2 contradictions (one payment, one accounts, unique type + span identities); the bakery sample returns 1 payment contradiction; `/api/health` ok; `scripts/verify_production.py` **65/65 passed**
+
+---
+
 ## 2026-12-22 — Railway deployment, production verification (final day)
 
 ### Deployment

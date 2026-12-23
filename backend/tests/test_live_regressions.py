@@ -10,12 +10,13 @@ from app.services import intelligence_engine
 from app.services.input_processor import process_input
 from app.services.question_engine import generate_questions
 from app.services.validation_engine import (
+    _conflict_type_of,
     _validate_requirement,
     detect_ambiguities,
     validate_extraction,
 )
 from app.utils.text import split_sentences
-from tests.conftest import make_extraction, req
+from tests.conftest import FakeExtractor, make_extraction, req
 
 # ------------------------------------------------------------------ unsupported_addition false positives
 
@@ -440,3 +441,58 @@ def test_integration_already_covered_is_not_duplicated(settings):
     p = process_input(text, settings)
     v = validate_extraction(p, ext)
     assert len([r for r in v.confirmed if "razorpay" in r.title.lower()]) == 1
+
+
+# ------------------------------------------------------------------ duplicate contradiction (2026-12-23)
+
+BAKERY_PAYMENT_AND_ACCOUNTS_TEXT = (
+    "Hi, I run a small bakery in Pune and I need a modern website for it. "
+    "We want our menu, photos of cakes and a contact form. My budget is around 50k and we need it quickly. "
+    "I want online payments and card payments, but customers should not be able to pay through the website. "
+    "Customers should be able to create accounts and login, but we don't need user accounts at all."
+)
+
+
+def test_bakery_payment_and_account_contradictions_are_unique_through_pipeline(settings):
+    """Production bug: the same online-payment contradiction was reported twice (CON-1 and CON-2)
+    because 'online payments' and 'card payments' matched the payment rule in the same clause.
+    The bakery request with conflicting payment AND customer-account requirements must yield one
+    payment conflict and one accounts conflict — no duplicates — and both must be linked to questions."""
+    import asyncio
+
+    from app.services.pipeline import run_analysis
+
+    ext = make_extraction(
+        project=RawProject(
+            title="Pune Bakery Website",
+            project_type="business_website",
+            objective="Website for a Pune bakery.",
+            objective_quote="I need a modern website for it",
+        ),
+        requirements=[
+            req("R1", "Menu and cake photos", "Show the menu and photos of cakes", "We want our menu, photos of cakes"),
+            req("R2", "Contact form", "Allow visitors to send a contact form", "and a contact form"),
+            req("R3", "Online payments", "Accept online payments on the website", "I want online payments and card payments"),
+            req("R4", "Customer accounts", "Customers can create accounts and log in", "Customers should be able to create accounts and login"),
+        ],
+    )
+    res = asyncio.run(run_analysis(BAKERY_PAYMENT_AND_ACCOUNTS_TEXT, settings, extractor=FakeExtractor(settings, ext)))
+
+    titles = [c.title for c in res.contradictions]
+    assert titles.count("Online payments requested but website payments ruled out") == 1, titles
+    assert titles.count("Customer accounts requested but accounts ruled out") == 1, titles
+    assert len(res.contradictions) == 2
+    # Unique normalised conflict identity for every contradiction
+    identities = {
+        (
+            _conflict_type_of(c, res.original_request),
+            tuple(sorted(((c.evidence_a.start, c.evidence_a.end), (c.evidence_b.start, c.evidence_b.end)))),
+        )
+        for c in res.contradictions
+    }
+    assert len(identities) == len(res.contradictions)
+    assert [c.id for c in res.contradictions] == ["CON-1", "CON-2"]
+    # Both conflicts have a dedicated prioritised question
+    contradiction_qs = [q for q in res.questions if q.kind == "contradiction"]
+    assert len(contradiction_qs) >= 2
+    assert all(q.priority.value in ("blocker", "high") for q in contradiction_qs)

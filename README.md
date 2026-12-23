@@ -175,7 +175,7 @@ Or start both together: `bash scripts/dev.sh` (Git Bash / macOS / Linux) or `pow
 ### 3. Tests and lint
 
 ```bash
-cd backend && .venv/Scripts/python -m pytest      # 138 tests incl. 4 live Gemini (skipped automatically if no key)
+cd backend && .venv/Scripts/python -m pytest      # 165 tests incl. 4 live Gemini (skipped automatically if no key)
 cd backend && .venv/Scripts/python -m ruff check app tests
 cd frontend && npm test                           # 27 Vitest tests
 cd frontend && npm run typecheck && npm run lint && npm run build
@@ -295,7 +295,7 @@ curl http://localhost/api/health
 
 | Suite | Result (this build) |
 | --- | --- |
-| Backend `pytest` (deterministic) | **153 passed** (`pytest --ignore=tests/test_live_gemini.py`) |
+| Backend `pytest` (deterministic) | **161 passed** (`pytest --ignore=tests/test_live_gemini.py`) |
 | Backend live Gemini tests | **4 passed** (`tests/test_live_gemini.py`, run with a real key) |
 | Backend `ruff check` | clean |
 | Frontend `vitest` | **27 passed** (4 files) |
@@ -305,7 +305,7 @@ curl http://localhost/api/health
 | Production mobile + desktop fresh sessions (`scripts/e2e_public_responsive.mjs`) | **16/16 passed** against the public Railway URL |
 
 Live verification: **4/4 live Gemini tests passed**, **12 real-world requests** were run against `gemini-2.5-flash`
-(14 bugs found and fixed, 19 regression tests added in `tests/test_live_regressions.py`), and a **27-check live
+(14 bugs found and fixed from the live run, plus the duplicate-contradiction fix, 28 regression tests in `tests/test_live_regressions.py`), and a **27-check live
 browser E2E** (`scripts/e2e_live.mjs`) passed. The backend suite includes **24 diverse realistic requests** (bakery, gym, portfolio, e-commerce, mobile app, AI
 chatbot, SaaS, vague, detailed, contradictions, exclusions, sensitive information, multiple budgets, exact
 deadlines, prompt injection, fabricated quotes, unsupported interpretations, general software) and controlled

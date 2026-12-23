@@ -6,6 +6,7 @@ from app.schemas.extraction import RawAmbiguity, RawBudget, RawContradiction, Ra
 from app.services.evidence import locate_quote
 from app.services.input_processor import process_input
 from app.services.validation_engine import (
+    _conflict_type_of,
     detect_ambiguities,
     detect_rule_contradictions,
     validate_extraction,
@@ -244,6 +245,108 @@ def test_model_contradiction_with_fabricated_quote_dropped(settings):
     # Only the real rule-based payment contradiction remains
     assert all(c.detected_by == "rules" for c in v.contradictions)
     assert any(w.code == "contradiction_evidence_unverified" for w in v.warnings)
+
+
+BAKERY_PAYMENT_AND_ACCOUNTS = (
+    "Hi, I run a small bakery in Pune and I need a modern website for it. "
+    "We want our menu, photos of cakes and a contact form. My budget is around 50k and we need it quickly. "
+    "I want online payments and card payments, but customers should not be able to pay through the website. "
+    "Customers should be able to create accounts and login, but we don't need user accounts at all."
+)
+
+
+def test_rule_contradictions_are_deduplicated_and_distinct_conflicts_preserved(settings):
+    """Production regression: the bakery request asks for online payments AND card payments in the
+    same clause, then rules website payments out. Both phrases matched the payment rule and expanded
+    to the identical clause, producing the same conflict twice (CON-1 and CON-2). The duplicate must
+    collapse to one conflict, while the genuinely distinct customer-accounts conflict is preserved."""
+    cons = detect_rule_contradictions(BAKERY_PAYMENT_AND_ACCOUNTS)
+    assert len(cons) == 2
+    titles = [c.title for c in cons]
+    assert titles.count("Online payments requested but website payments ruled out") == 1
+    assert titles.count("Customer accounts requested but accounts ruled out") == 1
+    # Every conflict has a unique (normalised type, unordered evidence pair) identity
+    signatures = {
+        (_conflict_type_of(c, BAKERY_PAYMENT_AND_ACCOUNTS), tuple(sorted(((c.evidence_a.start, c.evidence_a.end), (c.evidence_b.start, c.evidence_b.end)))))
+        for c in cons
+    }
+    assert len(signatures) == len(cons)
+    # Quotes still reproduce exact text at their recorded positions
+    for c in cons:
+        assert BAKERY_PAYMENT_AND_ACCOUNTS[c.evidence_a.start:c.evidence_a.end] == c.quote_a
+        assert BAKERY_PAYMENT_AND_ACCOUNTS[c.evidence_b.start:c.evidence_b.end] == c.quote_b
+        assert c.quote_a.strip() and c.quote_b.strip()
+
+
+def test_duplicate_contradiction_ids_sequential_after_dedupe(settings):
+    """Ids must stay sequential (CON-1, CON-2) when a duplicate is removed."""
+    cons = detect_rule_contradictions(BAKERY_PAYMENT_AND_ACCOUNTS)
+    assert [c.id for c in cons] == [f"CON-{i}" for i in range(1, len(cons) + 1)]
+
+
+def test_distinct_contradictions_from_separate_sentences_are_preserved(settings):
+    """Two contradictions of the same type in different sentences are genuinely distinct."""
+    text = (
+        "I want online payments on the booking page. Customers should not be able to pay through the website. "
+        "We also need online payments for gift cards. Customers should not be able to pay through the website."
+    )
+    cons = detect_rule_contradictions(text)
+    assert len(cons) == 2
+    assert cons[0].evidence_a.start != cons[1].evidence_a.start
+
+
+def test_duplicate_phrases_in_one_sentence_produce_one_contradiction(settings):
+    text = "I want online payments, UPI and card payments. However, customers should not be able to pay through the website."
+    cons = detect_rule_contradictions(text)
+    assert len(cons) == 1
+    assert cons[0].title == "Online payments requested but website payments ruled out"
+
+
+def test_model_contradiction_duplicating_rule_is_dropped_in_either_order(settings):
+    """A model-proposed conflict with the same normalised type and statements as a rule-based one
+    is a duplicate even when the two quotes are returned in the opposite order."""
+    ext = make_extraction(contradictions=[
+        RawContradiction(
+            quote_a="customers should not be able to pay through the website",
+            quote_b="I want online payments",
+            explanation="conflict",
+        ),
+        RawContradiction(
+            quote_a="I want online payments",
+            quote_b="customers should not be able to pay through the website",
+            explanation="conflict",
+        ),
+    ])
+    _, v = _run(BAKERY_PAYMENT_AND_ACCOUNTS, ext, settings)
+    assert len([c for c in v.contradictions if "payment" in c.title.lower()]) == 1
+    assert [c.detected_by for c in v.contradictions if "payment" in c.title.lower()] == ["rules"]
+
+
+def test_model_contradiction_with_short_fragments_duplicating_rule_is_dropped(settings):
+    """Model quotes that are fragments of the same conflicting statements (so the fragments
+    alone do not contain the rule wording) still normalise to the same conflict type via the
+    sentences containing them, and are dropped as duplicates."""
+    ext = make_extraction(contradictions=[
+        RawContradiction(quote_a="online payments", quote_b="pay through the website", explanation="conflict"),
+    ])
+    _, v = _run(BAKERY_PAYMENT_AND_ACCOUNTS, ext, settings)
+    assert len([c for c in v.contradictions if "payment" in c.title.lower()]) == 1
+    assert [c.detected_by for c in v.contradictions if "payment" in c.title.lower()] == ["rules"]
+
+
+def test_distinct_model_contradiction_is_preserved(settings):
+    """A model-proposed conflict about different statements is not swallowed by the rule conflict."""
+    text = (
+        "I want online payments, but customers should not be able to pay through the website. "
+        "The logo should be blue. Actually make the logo red."
+    )
+    ext = make_extraction(contradictions=[
+        RawContradiction(quote_a="The logo should be blue", quote_b="make the logo red", explanation="colour conflict"),
+    ])
+    _, v = _run(text, ext, settings)
+    assert len(v.contradictions) == 2
+    assert {c.detected_by for c in v.contradictions} == {"rules", "ai"}
+    assert [c.id for c in v.contradictions] == ["CON-1", "CON-2"]
 
 
 # ------------------------------------------------------------------ budget / timeline validation

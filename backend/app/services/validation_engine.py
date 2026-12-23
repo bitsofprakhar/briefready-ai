@@ -454,9 +454,86 @@ def _match_spans(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:
     return [(m.start(), m.end()) for m in pattern.finditer(text)]
 
 
+_RULE_KEY_BY_TITLE: dict[str, str] = {rule.title: rule.key for rule in _CONFLICT_RULES}
+
+
+def _normalized_evidence_span(text: str, span: EvidenceSpan | None) -> tuple[int, int] | None:
+    """Normalise an evidence span to the trimmed sentence region that contains it.
+
+    Several phrases of the same conflict inside one sentence (e.g. "online payments and card
+    payments", or "urgently, it is a fixed deadline") normalise to the same region, so they are
+    one conflict. Statements in different sentences stay distinct.
+    """
+    if span is None:
+        return None
+    first_start: int | None = None
+    last_end: int | None = None
+    for s, e, seg in split_sentences(text):
+        lead = len(seg) - len(seg.lstrip())
+        trail = len(seg) - len(seg.rstrip())
+        ts, te = s + lead, e - trail
+        if te <= span.start or ts >= span.end:
+            continue
+        if first_start is None:
+            first_start = ts
+        last_end = te
+    if first_start is None or last_end is None:
+        return (span.start, span.end)
+    return (first_start, last_end)
+
+
+def _conflict_signature(
+    text: str, conflict_type: str, a: EvidenceSpan | None, b: EvidenceSpan | None
+) -> tuple[str, tuple[tuple[int, int], tuple[int, int]]] | None:
+    """Identity of a conflict: normalised conflict type + unordered pair of normalised evidence spans.
+
+    Order does not matter: a model may quote the two conflicting sides in either order.
+    """
+    ka = _normalized_evidence_span(text, a)
+    kb = _normalized_evidence_span(text, b)
+    if ka is None or kb is None:
+        return None
+    return (conflict_type, tuple(sorted((ka, kb))))
+
+
+def _conflict_type_from_quotes(quote_a: str, quote_b: str) -> str:
+    """Normalised conflict type for a model-proposed pair: the matching rule key when the
+    statements fit a known conflict pattern, otherwise the generic type 'other'."""
+    for rule in _CONFLICT_RULES:
+        if (rule.positive.search(quote_a) and rule.block.search(quote_b)) or (
+            rule.positive.search(quote_b) and rule.block.search(quote_a)
+        ):
+            return rule.key
+    return "other"
+
+
+def _conflict_type_for_spans(text: str, a: EvidenceSpan | None, b: EvidenceSpan | None) -> str:
+    """Normalised conflict type for a pair of evidence spans.
+
+    The model's quotes can be short fragments that do not themselves contain the full conflict
+    wording, so when the fragments match no rule the sentences containing them are checked too.
+    """
+    if a is None or b is None:
+        return "other"
+    t = _conflict_type_from_quotes(text[a.start:a.end], text[b.start:b.end])
+    if t != "other":
+        return t
+    ka = _normalized_evidence_span(text, a)
+    kb = _normalized_evidence_span(text, b)
+    if ka and kb:
+        return _conflict_type_from_quotes(text[ka[0]:ka[1]], text[kb[0]:kb[1]])
+    return "other"
+
+
+def _conflict_type_of(c: Contradiction, text: str) -> str:
+    if c.detected_by == "rules":
+        return _RULE_KEY_BY_TITLE.get(c.title, _conflict_type_for_spans(text, c.evidence_a, c.evidence_b))
+    return _conflict_type_for_spans(text, c.evidence_a, c.evidence_b)
+
+
 def detect_rule_contradictions(text: str) -> list[Contradiction]:
     out: list[Contradiction] = []
-    counter = 0
+    seen: set[tuple] = set()
     for rule in _CONFLICT_RULES:
         pos = _match_spans(rule.positive, text)
         blk = _match_spans(rule.block, text)
@@ -464,31 +541,36 @@ def detect_rule_contradictions(text: str) -> list[Contradiction]:
             continue
         # Skip when the block pattern is simply the positive phrase inside a negation
         # (e.g. "no online payments" matches both) — only count genuinely separate statements.
-        used_pairs: set[tuple[int, int]] = set()
         for ps, pe in pos:
+            # Ensure positive match is not itself inside a negated clause (e.g. "no online payment")
+            a_l, a_r = _expand_to_clause(text, ps, pe)
+            if _is_negated(text[a_l:a_r]):
+                continue
             for bs, be in blk:
                 if _overlaps(EvidenceSpan(start=ps, end=pe, text=""), EvidenceSpan(start=bs, end=be, text="")):
                     continue
-                pair = (ps, bs)
-                if pair in used_pairs:
-                    continue
-                # Ensure positive match is not itself inside a negated clause (e.g. "no online payment")
-                clause_l, clause_r = _expand_to_clause(text, ps, pe)
-                if _is_negated(text[clause_l:clause_r]):
-                    continue
-                used_pairs.add(pair)
-                counter += 1
-                a_l, a_r = _expand_to_clause(text, ps, pe)
                 b_l, b_r = _expand_to_clause(text, bs, be)
+                a_span = EvidenceSpan(start=a_l, end=a_r, text=text[a_l:a_r])
+                b_span = EvidenceSpan(start=b_l, end=b_r, text=text[b_l:b_r])
+                # Several phrases of the same conflict kind in one clause (e.g. "online payments
+                # and card payments") expand to the same clause. Identity = conflict type +
+                # unordered evidence regions, so that is one conflict, not several.
+                sig = _conflict_signature(text, rule.key, a_span, b_span)
+                if sig is not None and sig in seen:
+                    # Same conflict already recorded from another phrase of this rule — keep
+                    # looking at other blocking statements, which may be a distinct conflict.
+                    continue
+                if sig is not None:
+                    seen.add(sig)
                 out.append(
                     Contradiction(
-                        id=f"CON-{counter}",
+                        id=f"CON-{len(out) + 1}",
                         title=rule.title,
                         description=rule.explanation,
                         quote_a=text[a_l:a_r],
                         quote_b=text[b_l:b_r],
-                        evidence_a=EvidenceSpan(start=a_l, end=a_r, text=text[a_l:a_r]),
-                        evidence_b=EvidenceSpan(start=b_l, end=b_r, text=text[b_l:b_r]),
+                        evidence_a=a_span,
+                        evidence_b=b_span,
                         severity=rule.severity,
                         detected_by="rules",
                     )
@@ -501,7 +583,11 @@ def _merge_model_contradictions(
     model_items: list, text: str, mapping: dict[str, str], existing: list[Contradiction], warnings: list[ValidationWarning]
 ) -> list[Contradiction]:
     out = list(existing)
-    counter = len(out)
+    seen: set[tuple] = set()
+    for c in out:
+        sig = _conflict_signature(text, _conflict_type_of(c, text), c.evidence_a, c.evidence_b)
+        if sig is not None:
+            seen.add(sig)
     for item in model_items:
         sa, spa = locate_quote(item.quote_a, text, mapping)
         sb, spb = locate_quote(item.quote_b, text, mapping)
@@ -510,16 +596,18 @@ def _merge_model_contradictions(
                   "A contradiction proposed by the AI could not be matched to exact text in the request and was dropped.", "CON-AI")
             continue
         ea, eb = spa[0], spb[0]
-        dup = any(
-            c.evidence_a and c.evidence_b and _overlaps(c.evidence_a, ea) and _overlaps(c.evidence_b, eb)
-            for c in out
-        )
-        if dup:
+        # Duplicate = same normalised conflict type + the same statements (in either order),
+        # whether the original came from the rule engine or an earlier model proposal.
+        # A different conflict type over the same statements is a genuinely distinct conflict.
+        conflict_type = _conflict_type_for_spans(text, ea, eb)
+        sig = _conflict_signature(text, conflict_type, ea, eb)
+        if sig is not None and sig in seen:
             continue
-        counter += 1
+        if sig is not None:
+            seen.add(sig)
         out.append(
             Contradiction(
-                id=f"CON-{counter}",
+                id=f"CON-{len(out) + 1}",
                 title="Conflicting statements in the request",
                 description=item.explanation or "The two quoted statements appear to conflict.",
                 quote_a=text[ea.start:ea.end],

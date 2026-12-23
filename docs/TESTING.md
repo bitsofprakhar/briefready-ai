@@ -7,7 +7,8 @@ Docker 29.9.3). Nothing in this document is estimated.
 
 | Check | Command | Actual result |
 | --- | --- | --- |
-| Backend tests | `cd backend && .venv/Scripts/python -m pytest` | **138 passed, 0 skipped** (includes the 4 live Gemini tests, run with a real key) |
+| Backend tests | `cd backend && .venv/Scripts/python -m pytest` | **165 passed, 0 skipped** (includes the 4 live Gemini tests, run with a real key) |
+| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **161 passed** |
 | Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
 | Frontend tests | `cd frontend && npm test` | **27 passed** in 4 files |
 | Frontend type-check | `cd frontend && npm run typecheck` | clean |
@@ -26,12 +27,12 @@ Docker 29.9.3). Nothing in this document is estimated.
 
 ## Backend tests (pytest)
 
-### `tests/test_input_processor.py` — Phase 2 (8 tests)
+### `tests/test_input_processor.py` — Phase 2 (9 tests)
 Empty / too-short / oversized rejection; original preserved and normalised separately; masking of emails, phone
 numbers, credentials, API keys; ordinary text untouched by masking; injection signals detected and delimiter
 breakouts neutralised; plain text produces no injection signals.
 
-### `tests/test_validation_engine.py` — Phase 4 (35 tests)
+### `tests/test_validation_engine.py` — Phase 4 (42 tests)
 Controlled `ExtractionResult` fixtures are passed through the real `validate_extraction`:
 
 - **Evidence:** exact quote verified with character positions; fabricated quote rejected and never confirmed;
@@ -67,7 +68,7 @@ all required sections present; unresolved items visible in Needs clarification a
 requirements; contradiction quotes in the brief; no deliverables when nothing is confirmed; recommendations
 section explicitly marked "NOT part of the confirmed scope".
 
-### `tests/test_extractor_and_api.py` — Phases 3 & 8 (32 tests)
+### `tests/test_extractor_and_api.py` — Phases 3 & 8 (35 tests)
 Parsing: valid JSON, fenced JSON, prose + trailing commas repaired, nested wrapper unwrapped, empty/malformed/
 wrong-shape/unknown-enum → `AIInvalidResponseError`.
 Extraction error handling with a fake SDK client: success metadata; rate-limit retry then success; rate limit
@@ -119,7 +120,7 @@ The 25th test asserts the corpus has ≥20 cases; the 26th asserts the extractor
 ### `tests/test_live_gemini.py` — live AI (4 tests, **skipped only when no key is configured; 4 passed with a key**)
 Runs the real pipeline against Gemini for bakery, payment contradiction, e-commerce and prompt injection.
 
-### `tests/test_live_regressions.py` — bugs found during live Gemini evaluation (19 tests)
+### `tests/test_live_regressions.py` — bugs found during live Gemini evaluation (28 tests)
 One test per bug observed with real model output: paraphrase/morphology false `unsupported_addition`, contradiction
 span negation flag, budget-without-figure, event-anchored deadline, domain/abbreviation sentence splitting,
 "inspired by kinfolk.com", category-specific ambiguity resolution, vague timeline question, gym project-type
@@ -253,7 +254,7 @@ cd backend && .venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --po
 # Frontend on :5173, proxying to :8001
 cd frontend && VITE_DEV_PROXY_TARGET=http://127.0.0.1:8001 npm run dev
 
-cd backend && .venv/Scripts/python -m pytest                        # 138 passed
+cd backend && .venv/Scripts/python -m pytest                        # 165 passed
 cd backend && .venv/Scripts/python ../scripts/eval_real.py         # 12 live requests
 node scripts/e2e_live.mjs http://localhost:5173                    # 27 browser checks
 ```
@@ -287,5 +288,5 @@ What was verified on the public URL:
 - Sensitive-data masking before the AI call: email, phone and Stripe-style secret key masked (`EMAIL`, `PHONE`,
   `APIKEY`); the unmasked original request is returned to the user only.
 - Logs contain structured metadata only (no client text, PII or secrets); the public JS bundle contains no API key.
-- Local regression after deployment changes: backend **153 deterministic tests passed**, ruff clean, frontend
+- Local regression after deployment changes: backend **161 deterministic tests passed** (165 with live Gemini), ruff clean, frontend
   **27 tests passed**, typecheck/lint/build clean.
