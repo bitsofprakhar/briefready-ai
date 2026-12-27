@@ -1,0 +1,12 @@
+{
+  "name": "briefready-ai-infra",
+  "private": true,
+  "description": "Railway infrastructure-as-code tooling for BriefReady AI (.railway/railway.ts). The application itself lives in backend/ and frontend/.",
+  "scripts": {
+    "railway:plan": "railway config plan",
+    "railway:apply": "railway config apply --yes"
+  },
+  "devDependencies": {
+    "railway": "3.26.0"
+  }
+}
