@@ -568,3 +568,23 @@ def test_changes_endpoint_matches_rewording_and_quote_containment(file_settings)
     assert [x["title"] for x in data["removed"]] == [], data
     assert [x["title"] for x in data["added"]] == ["Opening hours"], data
     assert data["changed"] == []
+
+
+def test_init_db_stamps_alembic_head_so_later_migrations_work(tmp_path):
+    """A developer who starts the app before running migrations gets tables from init_db; the
+    schema must be stamped with the Alembic head so `alembic upgrade head` / `alembic check` work."""
+    from sqlalchemy import inspect, text
+
+    from app.db import _head_revision, init_db, make_engine
+
+    settings = Settings(DATABASE_URL=f"sqlite:///{tmp_path / 'stamp.db'}", GEMINI_API_KEY="k", SEMANTIC_VERIFICATION_ENABLED=False)
+    engine = make_engine(settings)
+    init_db(engine)
+    with engine.connect() as conn:
+        version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    assert version and version == _head_revision()
+    assert "projects" in inspect(engine).get_table_names()
+    # A second init_db (e.g. a restart) keeps the stamp unchanged.
+    init_db(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM alembic_version")).scalar() == 1
