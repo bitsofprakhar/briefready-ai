@@ -50,7 +50,7 @@ from app.services.semantic_engine import (  # noqa: E402
     SemanticVerifier,
     deterministic_semantic_check,
 )
-from app.services.validation_engine import detect_cross_source_rule_contradictions  # noqa: E402
+from app.services.validation_engine import detect_rule_contradictions_multi  # noqa: E402
 
 DATASET_DIR = ROOT / "evaluation" / "dataset"
 RESULTS_DIR = ROOT / "evaluation" / "results"
@@ -94,7 +94,8 @@ def _predict_baseline(case: dict) -> dict:
     optional = check.optional
     if not optional and any(w in f"{req.title} {req.description} {req.source_quote}".lower() for w in ("maybe", "perhaps", "possibly", "if possible", "optional", "nice to have", "might", "could add")):
         optional = True
-    contradictions = detect_cross_source_rule_contradictions(sources)
+    # Same deterministic rule engine as the product: within-source + cross-source rule contradictions.
+    contradictions = detect_rule_contradictions_multi(sources)
     return {"relation": predicted, "optional": optional, "confidence": check.confidence, "contradictions": [(c.quote_a, c.quote_b, c.source_a_id, c.source_b_id) for c in contradictions], "explanation": check.explanation}
 
 
@@ -114,6 +115,7 @@ async def _predict_hybrid(case: dict, verifier: SemanticVerifier, live: bool, ca
             verdict = {
                 "relation": check.relation if check else base["relation"],
                 "optional": bool(check.optional) if check else base["optional"],
+                "clarity": getattr(check, "clarity", "clear") if check else "clear",
                 "confidence": float(check.confidence) if check else 0.0,
                 "explanation": (check.explanation if check else "")[:300],
                 "contradictions": [
@@ -130,12 +132,17 @@ async def _predict_hybrid(case: dict, verifier: SemanticVerifier, live: bool, ca
     # accepted for meaning-level cases and verified against the exact quote.
     relation = verdict["relation"]
     optional = bool(verdict.get("optional") or base["optional"])
-    # Integration rule: when the AI verifier is uncertain but the deterministic baseline found a
-    # high-confidence contradiction (negation polarity mismatch) or optional wording, keep the
+    vague_clarity = verdict.get("clarity") == "vague"
+    # Integration rule (mirrors the pipeline): when the AI verifier is uncertain but the deterministic
+    # baseline found a high-confidence contradiction (negation polarity mismatch), keep the
     # deterministic verdict. The AI handles meaning-level cases (paraphrase, indirect conflicts).
     base_conf = float(base.get("confidence", 0.0))
     if relation == "uncertain" and base["relation"] == "contradicts" and base_conf >= 0.7:
         relation = "contradicts"
+    # Support and clarity are separate: a supported claim whose wording is vague (clarity="vague")
+    # is not actionable, so it is reported as uncertain (needs clarification) rather than entailed.
+    if vague_clarity and relation == "entails":
+        relation = "uncertain"
     if optional:
         relation = "uncertain"
     contradictions = list(base["contradictions"])

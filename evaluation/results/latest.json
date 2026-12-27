@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-27T11:10:08+00:00",
+  "generated_at": "2026-12-27T12:16:37+00:00",
   "model": "gemini-2.5-flash",
-  "prompt_hash": "fb0bcc340b0219e0",
+  "prompt_hash": "2633a70756cf9410",
   "live": false,
   "results": {
     "dev": {
@@ -10,18 +10,18 @@
       "baseline": {
         "relation": {
           "cases": 30,
-          "accuracy": 0.7,
-          "macro_precision": 0.742,
-          "macro_recall": 0.652,
-          "macro_f1": 0.617,
+          "accuracy": 0.8,
+          "macro_precision": 0.828,
+          "macro_recall": 0.802,
+          "macro_f1": 0.748,
           "per_class": {
             "entails": {
-              "precision": 0.8,
+              "precision": 0.923,
               "recall": 0.923,
-              "f1": 0.857,
+              "f1": 0.923,
               "support": 13,
               "tp": 12,
-              "fp": 3,
+              "fp": 1,
               "fn": 1
             },
             "contradicts": {
@@ -34,55 +34,36 @@
               "fn": 5
             },
             "not_entailed": {
-              "precision": 0.5,
+              "precision": 0.556,
               "recall": 1.0,
-              "f1": 0.667,
+              "f1": 0.714,
               "support": 5,
               "tp": 5,
-              "fp": 5,
+              "fp": 4,
               "fn": 0
             },
             "uncertain": {
-              "precision": 0.667,
-              "recall": 0.4,
-              "f1": 0.5,
+              "precision": 0.833,
+              "recall": 1.0,
+              "f1": 0.909,
               "support": 5,
-              "tp": 2,
+              "tp": 5,
               "fp": 1,
-              "fn": 3
+              "fn": 0
             }
           },
-          "false_positives": 9,
-          "false_negatives": 9
+          "false_positives": 6,
+          "false_negatives": 6
         },
         "contradiction": {
           "precision": 1.0,
-          "recall": 0.25,
-          "f1": 0.4,
-          "tp": 1,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 4,
           "fp": 0,
-          "fn": 3,
+          "fn": 0,
           "fp_examples": [],
-          "fn_examples": [
-            {
-              "id": "dev-007",
-              "category": "direct_contradiction",
-              "quote_a": "We want online payments on our store",
-              "quote_b": "customers should not be able to pay through the website"
-            },
-            {
-              "id": "dev-008",
-              "category": "direct_contradiction",
-              "quote_a": "Customers must create an account to place an order",
-              "quote_b": "We do not want user accounts at all"
-            },
-            {
-              "id": "dev-009",
-              "category": "direct_contradiction",
-              "quote_a": "Build a new website for our bakery",
-              "quote_b": "we don't want a website at all"
-            }
-          ]
+          "fn_examples": []
         },
         "optional": {
           "precision": 1.0,
@@ -93,8 +74,8 @@
           "fn": 0
         },
         "latency_ms": {
-          "mean": 0.16,
-          "p95": 0.22
+          "mean": 0.23,
+          "p95": 0.3
         },
         "by_category": {
           "clear_requirement": {
@@ -104,8 +85,8 @@
           },
           "ambiguous_request": {
             "n": 3,
-            "correct": 0,
-            "accuracy": 0.0
+            "correct": 3,
+            "accuracy": 1.0
           },
           "direct_contradiction": {
             "n": 3,
@@ -157,18 +138,18 @@
       "hybrid": {
         "relation": {
           "cases": 30,
-          "accuracy": 0.9,
-          "macro_precision": 0.953,
-          "macro_recall": 0.85,
-          "macro_f1": 0.867,
+          "accuracy": 1.0,
+          "macro_precision": 1.0,
+          "macro_recall": 1.0,
+          "macro_f1": 1.0,
           "per_class": {
             "entails": {
-              "precision": 0.812,
+              "precision": 1.0,
               "recall": 1.0,
-              "f1": 0.897,
+              "f1": 1.0,
               "support": 13,
               "tp": 13,
-              "fp": 3,
+              "fp": 0,
               "fn": 0
             },
             "contradicts": {
@@ -191,46 +172,26 @@
             },
             "uncertain": {
               "precision": 1.0,
-              "recall": 0.4,
-              "f1": 0.571,
+              "recall": 1.0,
+              "f1": 1.0,
               "support": 5,
-              "tp": 2,
+              "tp": 5,
               "fp": 0,
-              "fn": 3
+              "fn": 0
             }
           },
-          "false_positives": 3,
-          "false_negatives": 3
+          "false_positives": 0,
+          "false_negatives": 0
         },
         "contradiction": {
-          "precision": 0.667,
-          "recall": 0.5,
-          "f1": 0.571,
-          "tp": 2,
-          "fp": 1,
-          "fn": 2,
-          "fp_examples": [
-            {
-              "id": "dev-023",
-              "category": "client_clarification_answer",
-              "quote_a": "Launch before Diwali.",
-              "quote_b": "The launch date is 20 October 2026 and it is fixed."
-            }
-          ],
-          "fn_examples": [
-            {
-              "id": "dev-007",
-              "category": "direct_contradiction",
-              "quote_a": "We want online payments on our store",
-              "quote_b": "customers should not be able to pay through the website"
-            },
-            {
-              "id": "dev-009",
-              "category": "direct_contradiction",
-              "quote_a": "Build a new website for our bakery",
-              "quote_b": "we don't want a website at all"
-            }
-          ]
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "fp_examples": [],
+          "fn_examples": []
         },
         "optional": {
           "precision": 1.0,
@@ -241,8 +202,8 @@
           "fn": 0
         },
         "latency_ms": {
-          "mean": 0.24,
-          "p95": 0.34
+          "mean": 0.32,
+          "p95": 0.42
         },
         "by_category": {
           "clear_requirement": {
@@ -252,8 +213,8 @@
           },
           "ambiguous_request": {
             "n": 3,
-            "correct": 0,
-            "accuracy": 0.0
+            "correct": 3,
+            "accuracy": 1.0
           },
           "direct_contradiction": {
             "n": 3,
@@ -301,82 +262,9 @@
             "accuracy": 1.0
           }
         },
-        "failures": [
-          {
-            "id": "dev-004",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "entails",
-            "hybrid": "entails",
-            "hybrid_optional": false,
-            "hybrid_model": "gemini-2.5-flash",
-            "explanation": "The quote directly states the requirement for a modern and premium website look.",
-            "correct_baseline": false,
-            "correct_hybrid": false
-          },
-          {
-            "id": "dev-005",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "entails",
-            "hybrid": "entails",
-            "hybrid_optional": false,
-            "hybrid_model": "gemini-2.5-flash",
-            "explanation": "The evidence quote directly supports the claim that the site should load quickly.",
-            "correct_baseline": false,
-            "correct_hybrid": false
-          },
-          {
-            "id": "dev-006",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "not_entailed",
-            "hybrid": "entails",
-            "hybrid_optional": false,
-            "hybrid_model": "gemini-2.5-flash",
-            "explanation": "The quote directly supports the claim that the project must be delivered as soon as possible.",
-            "correct_baseline": false,
-            "correct_hybrid": false
-          }
-        ]
+        "failures": []
       },
       "baseline_failures": [
-        {
-          "id": "dev-004",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "entails",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote directly states the requirement for a modern and premium website look.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
-        {
-          "id": "dev-005",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "entails",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The evidence quote directly supports the claim that the site should load quickly.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
-        {
-          "id": "dev-006",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "not_entailed",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote directly supports the claim that the project must be delivered as soon as possible.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
         {
           "id": "dev-007",
           "category": "direct_contradiction",
@@ -385,7 +273,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim asserts that customers pay on the website, but the quote explicitly states they should not be able to do so.",
+          "explanation": "The quote explicitly states that customers should not be able to pay through the website, which directly contradicts the claim.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -396,8 +284,8 @@
           "baseline": "not_entailed",
           "hybrid": "contradicts",
           "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states that shoppers create accounts, but the evidence quote explicitly says they do not want user accounts.",
+          "hybrid_model": "gemini-3.1-flash-lite",
+          "explanation": "The claim that shoppers create accounts directly contradicts the client's explicit statement that they do not want user accounts.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -409,7 +297,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states that the bakery needs a website, but the quote explicitly says they do not want one.",
+          "explanation": "The quote explicitly states that they do not want a website at all, which directly opposes the claim.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -421,7 +309,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states payments happen in person on delivery, but the quote says payments are made by card before dispatch.",
+          "explanation": "The claim states that payments happen in person on delivery, but the quote explicitly states that payment is made by card before dispatch.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -433,7 +321,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states the timeline is flexible, whereas the quote explicitly requires completion within four weeks with a hard launch date.",
+          "explanation": "The claim states the timeline is flexible with no rush, whereas the quote explicitly requires completion within four weeks with a hard launch date.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -444,8 +332,8 @@
           "baseline": "uncertain",
           "hybrid": "entails",
           "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote explicitly confirms that customers pay outside the website.",
+          "hybrid_model": "gemini-3.5-flash-lite",
+          "explanation": "The claim accurately reflects the source quote indicating that customers pay outside the website.",
           "correct_baseline": false,
           "correct_hybrid": true
         }
@@ -457,18 +345,18 @@
       "baseline": {
         "relation": {
           "cases": 30,
-          "accuracy": 0.667,
-          "macro_precision": 0.682,
-          "macro_recall": 0.629,
-          "macro_f1": 0.614,
+          "accuracy": 0.767,
+          "macro_precision": 0.795,
+          "macro_recall": 0.779,
+          "macro_f1": 0.734,
           "per_class": {
             "entails": {
-              "precision": 0.769,
+              "precision": 0.909,
               "recall": 0.909,
-              "f1": 0.833,
+              "f1": 0.909,
               "support": 11,
               "tp": 10,
-              "fp": 3,
+              "fp": 1,
               "fn": 1
             },
             "contradicts": {
@@ -481,34 +369,34 @@
               "fn": 5
             },
             "not_entailed": {
-              "precision": 0.625,
+              "precision": 0.714,
               "recall": 0.833,
-              "f1": 0.714,
+              "f1": 0.769,
               "support": 6,
               "tp": 5,
-              "fp": 3,
+              "fp": 2,
               "fn": 1
             },
             "uncertain": {
-              "precision": 0.333,
-              "recall": 0.4,
-              "f1": 0.364,
+              "precision": 0.556,
+              "recall": 1.0,
+              "f1": 0.714,
               "support": 5,
-              "tp": 2,
+              "tp": 5,
               "fp": 4,
-              "fn": 3
+              "fn": 0
             }
           },
-          "false_positives": 10,
-          "false_negatives": 10
+          "false_positives": 7,
+          "false_negatives": 7
         },
         "contradiction": {
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0,
-          "tp": 0,
+          "precision": 0.667,
+          "recall": 0.4,
+          "f1": 0.5,
+          "tp": 2,
           "fp": 1,
-          "fn": 5,
+          "fn": 3,
           "fp_examples": [
             {
               "id": "test-022",
@@ -523,18 +411,6 @@
               "category": "direct_contradiction",
               "quote_a": "Customers should be able to pay online",
               "quote_b": "we don't accept online payments"
-            },
-            {
-              "id": "test-008",
-              "category": "direct_contradiction",
-              "quote_a": "We want a mobile app for Android and iOS",
-              "quote_b": "no app is needed"
-            },
-            {
-              "id": "test-009",
-              "category": "direct_contradiction",
-              "quote_a": "We need it urgently for a trade show",
-              "quote_b": "There is no rush at all, take your time"
             },
             {
               "id": "test-020",
@@ -559,8 +435,8 @@
           "fn": 0
         },
         "latency_ms": {
-          "mean": 0.15,
-          "p95": 0.23
+          "mean": 0.24,
+          "p95": 0.38
         },
         "by_category": {
           "clear_requirement": {
@@ -570,8 +446,8 @@
           },
           "ambiguous_request": {
             "n": 3,
-            "correct": 0,
-            "accuracy": 0.0
+            "correct": 3,
+            "accuracy": 1.0
           },
           "direct_contradiction": {
             "n": 3,
@@ -623,19 +499,19 @@
       "hybrid": {
         "relation": {
           "cases": 30,
-          "accuracy": 0.9,
-          "macro_precision": 0.947,
-          "macro_recall": 0.85,
-          "macro_f1": 0.863,
+          "accuracy": 0.967,
+          "macro_precision": 0.958,
+          "macro_recall": 0.977,
+          "macro_f1": 0.965,
           "per_class": {
             "entails": {
-              "precision": 0.786,
-              "recall": 1.0,
-              "f1": 0.88,
+              "precision": 1.0,
+              "recall": 0.909,
+              "f1": 0.952,
               "support": 11,
-              "tp": 11,
-              "fp": 3,
-              "fn": 0
+              "tp": 10,
+              "fp": 0,
+              "fn": 1
             },
             "contradicts": {
               "precision": 1.0,
@@ -656,17 +532,17 @@
               "fn": 0
             },
             "uncertain": {
-              "precision": 1.0,
-              "recall": 0.4,
-              "f1": 0.571,
+              "precision": 0.833,
+              "recall": 1.0,
+              "f1": 0.909,
               "support": 5,
-              "tp": 2,
-              "fp": 0,
-              "fn": 3
+              "tp": 5,
+              "fp": 1,
+              "fn": 0
             }
           },
-          "false_positives": 3,
-          "false_negatives": 3
+          "false_positives": 1,
+          "false_negatives": 1
         },
         "contradiction": {
           "precision": 0.833,
@@ -694,8 +570,8 @@
           "fn": 0
         },
         "latency_ms": {
-          "mean": 0.24,
-          "p95": 0.35
+          "mean": 0.35,
+          "p95": 0.54
         },
         "by_category": {
           "clear_requirement": {
@@ -705,8 +581,8 @@
           },
           "ambiguous_request": {
             "n": 3,
-            "correct": 0,
-            "accuracy": 0.0
+            "correct": 3,
+            "accuracy": 1.0
           },
           "direct_contradiction": {
             "n": 3,
@@ -750,86 +626,26 @@
           },
           "complex_real_world": {
             "n": 5,
-            "correct": 5,
-            "accuracy": 1.0
+            "correct": 4,
+            "accuracy": 0.8
           }
         },
         "failures": [
           {
-            "id": "test-004",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "entails",
-            "hybrid": "entails",
+            "id": "test-028",
+            "category": "complex_real_world",
+            "expected": "entails",
+            "baseline": "uncertain",
+            "hybrid": "uncertain",
             "hybrid_optional": false,
             "hybrid_model": "gemini-2.5-flash",
-            "explanation": "The quote directly supports the claim that the design should look sleek and classy.",
-            "correct_baseline": false,
-            "correct_hybrid": false
-          },
-          {
-            "id": "test-005",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "entails",
-            "hybrid": "entails",
-            "hybrid_optional": false,
-            "hybrid_model": "gemini-2.5-flash",
-            "explanation": "The quote explicitly states that the app needs to be user-friendly.",
-            "correct_baseline": false,
-            "correct_hybrid": false
-          },
-          {
-            "id": "test-006",
-            "category": "ambiguous_request",
-            "expected": "uncertain",
-            "baseline": "not_entailed",
-            "hybrid": "entails",
-            "hybrid_optional": false,
-            "hybrid_model": "gemini-3.1-flash-lite",
-            "explanation": "The claim directly reflects the client's request for affordability.",
+            "explanation": "The claim accurately reflects the source text, but the term accurate is subjective and unmeasurable.",
             "correct_baseline": false,
             "correct_hybrid": false
           }
         ]
       },
       "baseline_failures": [
-        {
-          "id": "test-004",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "entails",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote directly supports the claim that the design should look sleek and classy.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
-        {
-          "id": "test-005",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "entails",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote explicitly states that the app needs to be user-friendly.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
-        {
-          "id": "test-006",
-          "category": "ambiguous_request",
-          "expected": "uncertain",
-          "baseline": "not_entailed",
-          "hybrid": "entails",
-          "hybrid_optional": false,
-          "hybrid_model": "gemini-3.1-flash-lite",
-          "explanation": "The claim directly reflects the client's request for affordability.",
-          "correct_baseline": false,
-          "correct_hybrid": false
-        },
         {
           "id": "test-008",
           "category": "direct_contradiction",
@@ -838,7 +654,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states an app is built, but the evidence quote explicitly says no app is needed.",
+          "explanation": "The claim states that an Android and iOS app is built, but the evidence quote explicitly says no app is needed.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -849,8 +665,8 @@
           "baseline": "not_entailed",
           "hybrid": "contradicts",
           "hybrid_optional": false,
-          "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote directly states there is no rush, which contradicts the claim that the project has an urgent deadline.",
+          "hybrid_model": "gemini-3.5-flash-lite",
+          "explanation": "The quote explicitly states there is no rush, which directly contradicts the claim of an urgent deadline.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -862,7 +678,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states customer data is stored on US servers, whereas the quote explicitly requires data to stay on servers in India.",
+          "explanation": "The claim states that customer data is stored on US servers, but the quote explicitly requires servers located in India.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -886,7 +702,7 @@
           "hybrid": "contradicts",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The claim states that prices are displayed, whereas the quote explicitly requires that prices must not be shown.",
+          "explanation": "The claim asserts that prices are displayed, but the exact quote explicitly states that the website must not show any prices.",
           "correct_baseline": false,
           "correct_hybrid": true
         },
@@ -907,12 +723,12 @@
           "category": "complex_real_world",
           "expected": "entails",
           "baseline": "uncertain",
-          "hybrid": "entails",
+          "hybrid": "uncertain",
           "hybrid_optional": false,
           "hybrid_model": "gemini-2.5-flash",
-          "explanation": "The quote directly supports the claim that the AI must not hallucinate or make up answers.",
+          "explanation": "The claim accurately reflects the source text, but the term accurate is subjective and unmeasurable.",
           "correct_baseline": false,
-          "correct_hybrid": true
+          "correct_hybrid": false
         }
       ]
     }
