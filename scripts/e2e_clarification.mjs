@@ -50,6 +50,8 @@ await freePage.getByTestId("share-with-client").click();
 await freePage.waitForSelector('[data-testid="created-link"]', { timeout: 15000 });
 const shareUrl = (await freePage.getByTestId("share-link-url").innerText()).trim();
 check("freelancer: secure clarification link created", /\/c\/[A-Za-z0-9_-]{30,}/.test(shareUrl), shareUrl.replace(/\/c\/.*/, "/c/<token>"));
+// The round history is populated by the project refresh triggered when the round is created.
+await freePage.waitForSelector('[data-testid="round-1"]', { timeout: 15000 }).catch(() => null);
 check("freelancer: round 1 appears in history", (await freePage.getByTestId("round-1").count()) === 1);
 
 // ---------------- client session (separate browser context, no login, mobile viewport) ----------------
