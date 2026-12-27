@@ -483,3 +483,45 @@ async def test_client_answer_that_resolved_a_contradiction_is_not_flagged_agains
     assert r1.final_classification == FinalClassification.CONFIRMED
     assert "semantic_contradiction" not in r1.review_flags
     assert "R1" in {r.id for r in validated.confirmed}
+
+
+def test_gemini_ocr_uses_fallback_model_chain_and_backoff(monkeypatch):
+    """OCR shares the Gemini quota with extraction: when the primary model is rate-limited it must
+    fall back to the next configured model instead of failing immediately."""
+    import time
+
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    settings = _settings(GEMINI_MODEL="primary-model", GEMINI_FALLBACK_MODELS="fallback-model", GEMINI_MAX_RETRIES=1)
+    seen: list[str] = []
+
+    class _RateLimit(Exception):
+        code = 429
+
+    class _Models:
+        def generate_content(self, **kwargs):
+            seen.append(kwargs["model"])
+            if kwargs["model"] == "primary-model":
+                raise _RateLimit("429 RESOURCE_EXHAUSTED")
+            return type("R", (), {"text": '{"text": "Wireframe: Home page"}'})()
+
+    class _Client:
+        models = _Models()
+
+    ocr = dp.GeminiOCR(settings, client_factory=lambda s: _Client())
+    assert ocr.ocr_image(make_png(), "image/png") == "Wireframe: Home page"
+    assert seen == ["primary-model", "primary-model", "fallback-model"], seen
+
+
+def test_gemini_ocr_raises_clear_error_when_all_models_fail(monkeypatch):
+    import time
+
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
+    settings = _settings(GEMINI_MODEL="primary-model", GEMINI_FALLBACK_MODELS="", GEMINI_MAX_RETRIES=0)
+
+    class _Models:
+        def generate_content(self, **kwargs):
+            raise RuntimeError("503 unavailable")
+
+    ocr = dp.GeminiOCR(settings, client_factory=lambda s: type("C", (), {"models": _Models()})())
+    with pytest.raises(dp.OCRUnavailableError):
+        ocr.ocr_image(make_png(), "image/png")

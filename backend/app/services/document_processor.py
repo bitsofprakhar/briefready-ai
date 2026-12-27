@@ -512,7 +512,7 @@ class GeminiOCR:
             http_options=types.HttpOptions(timeout=int(self.settings.gemini_timeout_seconds * 1000)),
         )
 
-    def _call(self, contents) -> str:
+    def _call(self, contents, model: str) -> str:
         from google.genai import types
 
         client = self._client()
@@ -521,10 +521,10 @@ class GeminiOCR:
             "temperature": 0.0,
             "max_output_tokens": 4096,
         }
-        if self.settings.gemini_thinking_budget != 0 or "2.5" in self.settings.gemini_model:
+        if self.settings.gemini_thinking_budget != 0 or "2.5" in model:
             kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=self.settings.gemini_thinking_budget)
         response = client.models.generate_content(
-            model=self.settings.gemini_model,
+            model=model,
             contents=contents,
             config=types.GenerateContentConfig(**kwargs),
         )
@@ -551,25 +551,53 @@ class GeminiOCR:
             raise ValueError("OCR response was not an object")
         return data
 
+    def _models(self) -> list[str]:
+        """Primary model first, then the configured fallback models (same chain as extraction)."""
+        return [self.settings.gemini_model] + [m for m in self.settings.fallback_model_list if m != self.settings.gemini_model]
+
+    def _run(self, contents, parser):
+        """Try the primary model, then fallbacks, with exponential backoff on rate limits/timeouts.
+
+        Mirrors the extractor's resilience: OCR runs on the same Gemini quota, so when the primary
+        model is rate-limited or unavailable the fallback chain is used instead of failing at once.
+        """
+        import time
+
+        last_error: Exception | None = None
+        max_attempts = max(1, 1 + self.settings.gemini_max_retries)
+        for model_index, model in enumerate(self._models()):
+            model_not_found = False
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    return parser(self._call(contents, model))
+                except Exception as exc:  # noqa: BLE001
+                    last_error = exc
+                    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+                    if code == 404:
+                        model_not_found = True
+                        break
+                    if attempt < max_attempts:
+                        time.sleep(min(2 ** attempt, 8))
+            if model_index + 1 < len(self._models()) and (
+                model_not_found or last_error is not None
+            ):
+                log_event("ocr_fallback", from_model=model, to_model=self._models()[model_index + 1], error=type(last_error).__name__ if last_error else "unknown")
+                continue
+        raise OCRUnavailableError("The OCR service is temporarily unavailable.") from last_error
+
     def ocr_image(self, data: bytes, mime: str) -> str:
         if not self.settings.gemini_api_key.strip():
             raise OCRUnavailableError("OCR is not configured on the server.")
         from google.genai import types
 
         part = types.Part.from_bytes(data=data, mime_type=mime)
-        last_error: Exception | None = None
-        for attempt in range(2):
-            try:
-                raw = self._call([part, self.IMAGE_PROMPT])
-                payload = self._parse_json(raw)
-                text = payload.get("text", "")
-                return str(text) if isinstance(text, str) else ""
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                if attempt == 0:
-                    import time
-                    time.sleep(1)
-        raise OCRUnavailableError("The image OCR service failed.") from last_error
+
+        def parse(raw: str) -> str:
+            payload = self._parse_json(raw)
+            text = payload.get("text", "")
+            return str(text) if isinstance(text, str) else ""
+
+        return self._run([part, self.IMAGE_PROMPT], parse)
 
     def ocr_pdf(self, data: bytes) -> dict[int, str]:
         if not self.settings.gemini_api_key.strip():
@@ -577,27 +605,21 @@ class GeminiOCR:
         from google.genai import types
 
         part = types.Part.from_bytes(data=data, mime_type="application/pdf")
-        last_error: Exception | None = None
-        for attempt in range(2):
-            try:
-                raw = self._call([part, self.PDF_PROMPT])
-                payload = self._parse_json(raw)
-                pages = payload.get("pages", [])
-                out: dict[int, str] = {}
-                if isinstance(pages, list):
-                    for p in pages:
-                        if isinstance(p, dict):
-                            try:
-                                n = int(p.get("page_number", 0))
-                            except (TypeError, ValueError):
-                                continue
-                            t = p.get("text", "")
-                            if n >= 1 and isinstance(t, str) and t.strip():
-                                out[n] = t
-                return out
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                if attempt == 0:
-                    import time
-                    time.sleep(1)
-        raise OCRUnavailableError("The PDF OCR service failed.") from last_error
+
+        def parse(raw: str) -> dict[int, str]:
+            payload = self._parse_json(raw)
+            pages = payload.get("pages", [])
+            out: dict[int, str] = {}
+            if isinstance(pages, list):
+                for p in pages:
+                    if isinstance(p, dict):
+                        try:
+                            n = int(p.get("page_number", 0))
+                        except (TypeError, ValueError):
+                            continue
+                        t = p.get("text", "")
+                        if n >= 1 and isinstance(t, str) and t.strip():
+                            out[n] = t
+            return out
+
+        return self._run([part, self.PDF_PROMPT], parse)
