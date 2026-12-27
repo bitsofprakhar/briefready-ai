@@ -1,6 +1,17 @@
-import { ArrowRight, Lock, ShieldCheck, Sparkles, Wand2, FileText, ScanSearch, ListChecks, Paperclip, X } from "lucide-react";
+import {
+  ArrowRight,
+  FileImage,
+  FileText,
+  FileUp,
+  Lock,
+  MessageSquareText,
+  Paperclip,
+  ScanSearch,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { SAMPLE_REQUESTS } from "../utils/samples";
 import { formatNumber } from "../utils/format";
 import type { HealthResponse } from "../types/analysis";
@@ -26,7 +37,9 @@ const ACCEPTED_TYPES = ".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv";
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-function fileKind(name: string): "pdf" | "docx" | "image" | "text" | "other" {
+type FileKind = "pdf" | "docx" | "image" | "text" | "other";
+
+function fileKind(name: string): FileKind {
   const lower = name.toLowerCase();
   if (lower.endsWith(".pdf")) return "pdf";
   if (lower.endsWith(".docx")) return "docx";
@@ -35,20 +48,18 @@ function fileKind(name: string): "pdf" | "docx" | "image" | "text" | "other" {
   return "other";
 }
 
+const KIND_META: Record<Exclude<FileKind, "other">, { label: string; hint: string; icon: React.ReactNode }> = {
+  pdf: { label: "PDF", hint: "Pages are cited in evidence", icon: <FileText className="h-4 w-4" aria-hidden="true" /> },
+  docx: { label: "Word", hint: "Paragraphs and tables", icon: <FileText className="h-4 w-4" aria-hidden="true" /> },
+  image: { label: "Screenshot", hint: "Text read with OCR", icon: <FileImage className="h-4 w-4" aria-hidden="true" /> },
+  text: { label: "Text / transcript", hint: "Speaker labels become turns", icon: <MessageSquareText className="h-4 w-4" aria-hidden="true" /> },
+};
+
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
-
-const EXAMPLES = [
-  "Bakery website with menu and orders",
-  "E-commerce store with payments and shipping",
-  "Mobile app for Android and iOS",
-  "Portfolio website for a photographer",
-  "AI chatbot for a clinic",
-  "SaaS platform with subscriptions",
-];
 
 export function RequestWorkspace({ initialText, maxChars, health, healthChecked, errorMessage, onSubmit, allowUploads = false, busy = false }: Props) {
   const [text, setText] = useState(initialText);
@@ -117,67 +128,54 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
   const counterTone = overLimit ? "text-brick" : chars > maxChars * 0.9 ? "text-amber" : "text-ink-muted";
 
   return (
-    <div className="mx-auto max-w-page px-4 pb-20 pt-8 sm:px-6 lg:px-10">
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
-        {/* Left: editorial intro */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className="lg:col-span-5 lg:pt-4"
-        >
+    <div className="mx-auto max-w-page px-4 pb-16 pt-6 sm:px-6 sm:pt-10 lg:px-10">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">
+        {/* Left: editorial intro. On mobile the input card comes first (order utilities below). */}
+        <div className="order-2 lg:order-1 lg:col-span-5 lg:pt-3">
           <p className="eyebrow mb-3">Requirement intelligence for software teams</p>
-          <h1 className="font-display text-[38px] font-medium leading-[1.08] tracking-tight text-ink sm:text-[48px]">
-            Build what clients <em className="not-italic text-teal">mean</em>,
-            <br />
-            not what developers <em className="not-italic text-amber">assume</em>.
+          <h1 className="font-display text-[34px] font-medium leading-[1.08] tracking-tight text-ink sm:text-[44px] xl:text-[48px]">
+            Build what clients <em className="not-italic text-teal">mean</em>,<br className="hidden sm:block" /> not what developers{" "}
+            <em className="not-italic text-amber">assume</em>.
           </h1>
-          <p className="mt-5 max-w-md text-[15.5px] leading-relaxed text-ink-soft">
-            Paste a vague client message. BriefReady separates what was actually said from what was guessed, checks every claim against
-            the original words, and hands you the questions to ask before you quote.
+          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-ink-soft">
+            Paste a client message, upload their documents and screenshots, or add a call transcript. BriefReady separates what was
+            actually said from what was guessed, verifies every claim against the source, and gives you the questions to ask before
+            you quote.
           </p>
 
-          <div className="mt-7 space-y-3.5">
-            <Step n="01" icon={<ScanSearch className="h-4 w-4" aria-hidden="true" />} title="Extract with evidence">
+          <ol className="mt-7 space-y-4 border-l border-line pl-5">
+            <IntroStep n="1" icon={<ScanSearch className="h-4 w-4" aria-hidden="true" />} title="Extract with evidence">
               Requirements are proposed by AI with exact source quotes — never paraphrased.
-            </Step>
-            <Step n="02" icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />} title="Verify in Python">
-              Every quote is located in your text; numbers, negations, vague words and conflicts are checked by deterministic rules.
-            </Step>
-            <Step n="03" icon={<ListChecks className="h-4 w-4" aria-hidden="true" />} title="Decide before you build">
-              Confirmed scope, open questions ranked by blockers, missing decisions and a brief you can edit, share for client answers and send.
-            </Step>
-          </div>
+            </IntroStep>
+            <IntroStep n="2" icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />} title="Verify in Python">
+              Every quote is located in its source; numbers, negations, vague words, conflicts and meaning are checked.
+            </IntroStep>
+            <IntroStep n="3" icon={<Sparkles className="h-4 w-4" aria-hidden="true" />} title="Clarify with the client">
+              Share a secure link. Client answers become new evidence and the brief regenerates itself.
+            </IntroStep>
+          </ol>
 
-          <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-ink-muted">
+          <div className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-ink-muted">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5" aria-hidden="true" /> No account needed
             </span>
             <span className="inline-flex items-center gap-1.5" data-testid="privacy-chip">
-              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" /> Saved to your private project · raw files never stored
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI proposes. Code verifies.
+              <ShieldCheck className="h-3.5 w-3.5 text-teal" aria-hidden="true" /> Saved to your private project · raw files never stored
             </span>
           </div>
-        </motion.div>
+        </div>
 
         {/* Right: request input */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.06 }}
-          className="lg:col-span-7"
-        >
+        <div className="order-1 lg:order-2 lg:col-span-7">
           <div className="paper-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-ink-muted" aria-hidden="true" />
                 <label htmlFor="client-request" className="text-[13px] font-semibold text-ink">
                   Client request
                 </label>
               </div>
-              <span className="text-[11.5px] text-ink-muted">Unstructured message, email or WhatsApp chat</span>
+              <span className="text-[11.5px] text-ink-muted">Message, email or WhatsApp chat</span>
             </div>
 
             <textarea
@@ -189,7 +187,7 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
               }}
               onBlur={() => setTouched(true)}
               placeholder={"Paste the client's message here — exactly as they wrote it.\n\nFor example: “Hi, I need a website for my bakery with the menu and a contact form. Something modern. Budget around 50k, need it soon.”"}
-              rows={13}
+              rows={10}
               spellCheck={false}
               aria-invalid={Boolean(localError)}
               aria-describedby="request-help request-counter"
@@ -198,42 +196,10 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
               }`}
             />
 
-            <div className="border-t border-line px-5 py-3">
-              {(localError || errorMessage) && (
-                <div role="alert" className="mb-3 rounded-lg border border-brick-line bg-brick-soft px-3 py-2 text-[12.5px] leading-relaxed text-brick">
-                  {localError ?? errorMessage}
-                </div>
-              )}
-
-              {tooShort && !localError && (
-                <p className="mb-3 text-[12px] text-amber">Add a little more detail — at least 20 characters are needed.</p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
-                  <span id="request-counter" className={`font-mono text-[11.5px] ${counterTone}`}>
-                    {formatNumber(chars)} / {formatNumber(maxChars)} characters
-                  </span>
-                  <span id="request-help" className="text-ink-muted">
-                    Emails, phone numbers and credentials are masked before the AI sees them.
-                  </span>
-                </div>
-                <button type="button" className="btn-primary px-5" onClick={submit} disabled={busy} data-testid="analyze-button">
-                  {busy ? "Starting…" : "Analyse request"}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Upload area (persistent projects) */}
-          {allowUploads && (
-            <div className="mt-5" data-testid="upload-area">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <span className="eyebrow">Add documents, screenshots or a transcript (optional)</span>
-                <span className="text-[11.5px] text-ink-muted">PDF · DOCX · PNG/JPG · TXT/MD · up to 10 MB each</span>
-              </div>
+            {/* Upload zone: one place for documents, screenshots and transcripts */}
+            {allowUploads && (
               <div
+                data-testid="upload-area"
                 onDragOver={(e) => {
                   e.preventDefault();
                   setDragOver(true);
@@ -244,18 +210,25 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                   setDragOver(false);
                   if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files);
                 }}
-                className={`rounded-xl border border-dashed px-4 py-4 transition ${dragOver ? "border-teal bg-teal-soft/50" : "border-line-strong bg-paper-raised/70"}`}
+                className={`border-t px-5 py-3 transition ${dragOver ? "bg-teal-soft/60 ring-1 ring-inset ring-teal/40" : "bg-paper"}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-ink-soft">
-                    <Paperclip className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-                    <span>
-                      Drop files here or choose them. Each source is analysed with the same evidence verification, and every requirement
-                      keeps its source (page, paragraph or speaker). Meeting transcripts can be uploaded as text with speaker labels.
-                    </span>
-                  </p>
-                  <button type="button" className="btn-ghost" onClick={() => fileInputRef.current?.click()} data-testid="choose-files">
-                    <Paperclip className="h-4 w-4" aria-hidden="true" /> Choose files
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                      <Paperclip className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" /> Add client documents or a transcript
+                      <span className="font-normal text-ink-muted">(optional)</span>
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {(Object.keys(KIND_META) as Array<Exclude<FileKind, "other">>).map((k) => (
+                        <span key={k} title={KIND_META[k].hint} className="inline-flex items-center gap-1 rounded-md border border-line bg-paper-raised px-1.5 py-0.5 text-[11px] text-ink-soft">
+                          <span className="text-ink-muted">{KIND_META[k].icon}</span>
+                          {KIND_META[k].label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()} data-testid="choose-files">
+                    <FileUp className="h-4 w-4" aria-hidden="true" /> Choose files
                   </button>
                   <input
                     ref={fileInputRef}
@@ -270,6 +243,10 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                     }}
                   />
                 </div>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-ink-muted">
+                  Drop files here. Up to {MAX_FILES} files, 10 MB each. Every requirement keeps its source (page, paragraph, speaker or
+                  screenshot). Text files with “Speaker:” lines are treated as meeting transcripts.
+                </p>
                 {fileError && (
                   <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
                     {fileError}
@@ -279,18 +256,26 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                   <ul className="mt-3 space-y-1.5" data-testid="upload-list">
                     {uploads.map((u, i) => {
                       const kind = fileKind(u.file.name);
+                      const meta = kind === "other" ? null : KIND_META[kind];
                       return (
-                        <li key={`${u.file.name}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px]">
-                          <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium uppercase text-ink-muted">{kind}</span>
-                          <span className="min-w-0 flex-1 truncate font-medium text-ink" title={u.file.name}>{u.file.name}</span>
-                          <span className="text-ink-muted">{formatBytes(u.file.size)}</span>
+                        <li key={`${u.file.name}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper-raised px-2.5 py-2 text-[12.5px]">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-paper text-ink-muted">
+                            {meta?.icon}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-ink" title={u.file.name}>{u.file.name}</span>
+                            <span className="text-[11px] text-ink-muted">
+                              {meta?.label ?? "File"} · {formatBytes(u.file.size)}
+                              {u.transcript ? " · read as transcript" : ""}
+                            </span>
+                          </span>
                           {kind === "text" && (
-                            <label className="inline-flex items-center gap-1 text-[11.5px] text-ink-soft">
-                              <input type="checkbox" checked={Boolean(u.transcript)} onChange={() => toggleTranscript(i)} className="accent-teal" />
+                            <label className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-soft">
+                              <input type="checkbox" checked={Boolean(u.transcript)} onChange={() => toggleTranscript(i)} className="h-3.5 w-3.5 accent-teal" />
                               Meeting transcript
                             </label>
                           )}
-                          <button type="button" className="btn-quiet text-brick" onClick={() => removeUpload(i)} aria-label={`Remove ${u.file.name}`}>
+                          <button type="button" className="btn-quiet text-ink-muted hover:text-brick" onClick={() => removeUpload(i)} aria-label={`Remove ${u.file.name}`}>
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </li>
@@ -299,43 +284,69 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                   </ul>
                 )}
               </div>
+            )}
+
+            <div className="border-t border-line bg-paper-raised px-5 py-3">
+              {(localError || errorMessage) && (
+                <div role="alert" className="mb-3 rounded-lg border border-brick-line bg-brick-soft px-3 py-2 text-[12.5px] leading-relaxed text-brick">
+                  {localError ?? errorMessage}
+                </div>
+              )}
+              {tooShort && !localError && <p className="mb-3 text-[12px] text-amber">Add a little more detail — at least 20 characters are needed.</p>}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+                  <span id="request-counter" className={`font-mono text-[11.5px] tabular-nums ${counterTone}`}>
+                    {formatNumber(chars)} / {formatNumber(maxChars)}
+                  </span>
+                  <span id="request-help" className="text-ink-muted">
+                    Emails, phone numbers and credentials are masked before the AI sees them.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary btn-lg w-full sm:w-auto"
+                  onClick={submit}
+                  disabled={busy}
+                  data-testid="analyze-button"
+                >
+                  {busy ? "Starting…" : "Analyse request"}
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          )}
+          </div>
 
           {/* Sample requests */}
           <div className="mt-5">
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <span className="eyebrow">Try a sample request</span>
-              <span className="text-[11.5px] text-ink-muted">Loads into the box above — analysis is always live</span>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="eyebrow">Or try a sample</span>
+              <span className="hidden text-[11.5px] text-ink-muted sm:inline">Loads into the box above — analysis is always live</span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {SAMPLE_REQUESTS.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => loadSample(s.text)}
                   title={s.hint}
-                  className="group rounded-lg border border-line bg-paper-raised px-3 py-1.5 text-left text-[12.5px] text-ink-soft transition hover:border-teal hover:text-teal-deep"
+                  className="rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[12.5px] font-medium text-ink-soft transition hover:border-teal hover:bg-teal-soft/40 hover:text-teal-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
                 >
-                  <span className="font-medium">{s.label}</span>
-                  <span className="ml-1.5 text-[11px] text-ink-faint group-hover:text-teal/70">· {s.hint}</span>
+                  {s.label}
                 </button>
               ))}
             </div>
-            <p className="mt-3 text-[11.5px] leading-relaxed text-ink-muted">
-              Works with: {EXAMPLES.join(" · ")}.
-            </p>
           </div>
 
           {/* Privacy + health notice */}
-          <div className="mt-6 rounded-xl border border-line bg-paper-raised/70 px-4 py-3 text-[12px] leading-relaxed text-ink-muted">
+          <div className="mt-5 rounded-xl border border-line bg-paper-raised/70 px-4 py-3 text-[12px] leading-relaxed text-ink-muted">
             <p className="flex items-start gap-2">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
               <span>
-                <strong className="font-medium text-ink-soft">Privacy:</strong> Analyses are saved as projects in the BriefReady database so
-                you can recover them after a refresh and share clarification links. Raw uploaded files are never stored — only the extracted text
-                and source references. Common sensitive details are masked before text is sent to Google Gemini; uploaded images and scanned PDFs
-                are sent to Gemini for text extraction (OCR). You can delete a project at any time.
+                <strong className="font-medium text-ink-soft">Privacy:</strong> analyses are saved as projects so you can recover them after a
+                refresh and share clarification links. Raw uploaded files are never stored — only the extracted text and source references.
+                Sensitive details are masked before text is sent to Google Gemini; uploaded images and scanned PDFs are sent to Gemini for
+                text extraction (OCR). You can delete a project at any time.
               </span>
             </p>
             {healthChecked && health && !health.ai_configured && (
@@ -349,25 +360,25 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
               </p>
             )}
           </div>
-        </motion.div>
+        </div>
       </div>
     </div>
   );
 }
 
-function Step({ n, icon, title, children }: { n: string; icon: React.ReactNode; title: string; children: React.ReactNode }) {
+function IntroStep({ n, icon, title, children }: { n: string; icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-3">
-      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-paper-raised text-teal">
+    <li className="relative flex items-start gap-3">
+      <span className="absolute -left-[33px] flex h-[26px] w-[26px] items-center justify-center rounded-full border border-line bg-paper-raised text-teal">
         {icon}
-      </div>
-      <div>
+      </span>
+      <div className="pl-1">
         <p className="text-[13.5px] font-semibold text-ink">
-          <span className="mr-1.5 font-mono text-[11px] font-normal text-ink-faint">{n}</span>
+          <span className="mr-1.5 font-mono text-[11px] font-normal text-ink-faint">0{n}</span>
           {title}
         </p>
         <p className="mt-0.5 max-w-sm text-[12.5px] leading-relaxed text-ink-muted">{children}</p>
       </div>
-    </div>
+    </li>
   );
 }

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, Clock, Copy, Eye, FilePenLine, History, RotateCcw, Save, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Clock, Copy, Eye, FilePenLine, RotateCcw, Save, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -9,6 +9,19 @@ import { PriorityChip } from "../components/PriorityChip";
 import { ApiError } from "../types/analysis";
 import { applyBriefVersion, getBriefVersion, saveBrief } from "../services/api";
 import { PRIORITY_LABEL, requestFingerprint } from "../utils/format";
+import { Notice, Pill, SectionHeader, Spinner } from "../components/ui";
+
+/** Summarise what a regenerated brief changed relative to the current one (headings/lines). */
+function summariseBriefDiff(currentMarkdown: string, nextMarkdown: string): { added: string[]; removed: string[]; unchanged: number } {
+  const lines = (md: string) => md.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 2);
+  const cur = new Set(lines(currentMarkdown));
+  const nxt = lines(nextMarkdown);
+  const nxtSet = new Set(nxt);
+  const added = nxt.filter((l) => !cur.has(l) && /^[-*#0-9]/.test(l)).slice(0, 8);
+  const removed = [...cur].filter((l) => !nxtSet.has(l) && /^[-*#0-9]/.test(l)).slice(0, 8);
+  const unchanged = nxt.filter((l) => cur.has(l)).length;
+  return { added, removed, unchanged };
+}
 
 /** Server-side brief state for persistent projects (optional: the legacy flow stays local-only). */
 export interface BriefServerProps {
@@ -51,6 +64,31 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
   const [applying, setApplying] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<BriefVersionInfo | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [pendingDiff, setPendingDiff] = useState<{ added: string[]; removed: string[]; unchanged: number } | null>(null);
+
+  // Summarise what the regenerated brief changes while a manual edit is being protected.
+  const pendingBrief = server?.pending ?? null;
+  const currentMarkdown = server?.current?.markdown ?? "";
+  const serverProjectId = server?.projectId ?? "";
+  useEffect(() => {
+    if (!pendingBrief) {
+      setPendingDiff(null);
+      return;
+    }
+    if (pendingBrief.markdown) {
+      setPendingDiff(summariseBriefDiff(currentMarkdown, pendingBrief.markdown));
+      return;
+    }
+    let alive = true;
+    getBriefVersion(serverProjectId, pendingBrief.id)
+      .then((full) => {
+        if (alive) setPendingDiff(summariseBriefDiff(currentMarkdown, full.markdown || ""));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [pendingBrief, currentMarkdown, serverProjectId]);
 
   // When the server's current version changes (e.g. after regeneration or applying), reload the
   // editor only if the user has no unsaved local edits.
@@ -152,7 +190,7 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
   return (
     <div className="mx-auto max-w-page px-4 pb-24 pt-6 sm:px-6 lg:px-10">
       {/* Toolbar */}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <button type="button" onClick={onBackToAnalysis} className="btn-quiet -ml-2 mb-1.5">
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to analysis
@@ -165,15 +203,15 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg border border-line bg-paper-raised p-0.5 text-[12px]">
+          <div className="flex items-center rounded-lg border border-line bg-paper-raised p-0.5 text-[12px]" role="group" aria-label="Editor layout">
             {(["split", "edit", "preview"] as Mode[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
                 aria-pressed={mode === m}
-                className={`rounded-md px-2.5 py-1.5 font-medium capitalize transition ${
-                  mode === m ? "bg-ink text-paper" : "text-ink-muted hover:text-ink"
+                className={`rounded-md px-2.5 py-1.5 font-medium capitalize transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal ${
+                  mode === m ? "bg-ink text-paper shadow-inset" : "text-ink-muted hover:text-ink"
                 }`}
               >
                 {m === "split" ? "Split" : m === "edit" ? "Edit" : "Preview"}
@@ -182,7 +220,7 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
           </div>
           {server && server.current ? (
             <button type="button" className="btn-ghost" onClick={() => void saveToProject()} disabled={saving || !draft.isEdited} data-testid="save-brief-version" title="Save your edits as a new version in this project">
-              <Save className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving…" : "Save version"}
+              {saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" aria-hidden="true" />} {saving ? "Saving…" : "Save version"}
             </button>
           ) : (
             <button type="button" className="btn-ghost" onClick={draft.saveNow} title="Save a local draft in this browser">
@@ -202,6 +240,13 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
           <FilePenLine className="h-3.5 w-3.5" aria-hidden="true" />
           {draft.isEdited ? <span className="font-medium text-amber">Edited — copy and preview use your version</span> : "Original generated brief"}
         </span>
+        {server?.current && (
+          <span className="inline-flex items-center gap-1.5">
+            <Pill tone={server.current.status === "current" ? "teal" : "amber"}>
+              v{server.current.version_number} · {SOURCE_LABEL[server.current.source] ?? server.current.source}
+            </Pill>
+          </span>
+        )}
         {draft.hasSavedDraft && savedTime && (
           <span>
             Local draft saved at <span className="font-mono text-[11.5px]">{savedTime}</span>
@@ -215,68 +260,108 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
       </div>
 
       {server && (
-        <div className="mb-4 space-y-2">
+        <div className="mb-4 space-y-2.5">
           {server.pending && (
-            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-line bg-amber-soft px-3.5 py-3 text-[12.5px] text-ink" data-testid="pending-brief-banner">
-              <span className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
-                <span>
-                  <strong className="font-semibold">A regenerated brief is ready (v{server.pending.version_number}) from the latest client answers.</strong>{" "}
-                  Your edited version was kept as current and was not overwritten. Review the regenerated version and apply it when you are happy.
+            <div className="rounded-xl border border-amber-line bg-amber-soft/80 px-4 py-3.5" data-testid="pending-brief-banner" role="status">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-ink">
+                      A regenerated brief (v{server.pending.version_number}) is ready from the latest client answers
+                    </div>
+                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-soft">
+                      Your edited version was kept as current and was not overwritten. Review what changed, then apply the regenerated
+                      version when you are happy.
+                    </p>
+                  </div>
+                </div>
+                <span className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => void openVersion(server.pending!)}>
+                    View regenerated
+                  </button>
+                  <button type="button" className="btn-primary btn-sm" onClick={() => void applyRegenerated()} disabled={applying} data-testid="apply-regenerated-brief">
+                    {applying ? <Spinner className="h-3.5 w-3.5" /> : null}
+                    {applying ? "Applying…" : "Apply regenerated brief"}
+                  </button>
                 </span>
-              </span>
-              <span className="flex flex-wrap gap-2">
-                <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => void openVersion(server.pending!)}>
-                  View regenerated
-                </button>
-                <button type="button" className="btn-primary !py-1.5 text-xs" onClick={() => void applyRegenerated()} disabled={applying} data-testid="apply-regenerated-brief">
-                  {applying ? "Applying…" : "Apply regenerated brief"}
-                </button>
-              </span>
+              </div>
+              {pendingDiff && (pendingDiff.added.length > 0 || pendingDiff.removed.length > 0) && (
+                <details className="mt-2.5 rounded-lg border border-amber-line/70 bg-paper/70 px-3 py-2 text-[12px]" data-testid="pending-brief-diff">
+                  <summary className="cursor-pointer font-medium text-ink">
+                    What the regenerated version changes ({pendingDiff.added.length} added · {pendingDiff.removed.length} removed)
+                  </summary>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {pendingDiff.added.length > 0 && (
+                      <div>
+                        <div className="eyebrow mb-1 !text-teal-deep">Added</div>
+                        <ul className="space-y-0.5 text-ink-soft">
+                          {pendingDiff.added.map((l, i) => (
+                            <li key={i} className="truncate" title={l}>{l}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {pendingDiff.removed.length > 0 && (
+                      <div>
+                        <div className="eyebrow mb-1 !text-brick">Removed</div>
+                        <ul className="space-y-0.5 text-ink-soft">
+                          {pendingDiff.removed.map((l, i) => (
+                            <li key={i} className="truncate line-through decoration-ink-faint" title={l}>{l}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </details>
+              )}
             </div>
           )}
           {conflict && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
-              <span>{conflict}</span>
-              <button type="button" className="btn-ghost !py-1 text-xs" onClick={() => void reloadFromServer()}>
-                Load latest version
-              </button>
-            </div>
+            <Notice
+              tone="error"
+              action={
+                <button type="button" className="btn-ghost btn-xs" onClick={() => void reloadFromServer()}>
+                  Load latest version
+                </button>
+              }
+            >
+              {conflict}
+            </Notice>
           )}
-          {saveError && (
-            <div role="alert" className="rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
-              {saveError}
-            </div>
-          )}
-          {savedNotice && (
-            <div className="rounded-lg border border-teal/30 bg-teal-soft px-3.5 py-2 text-[12.5px] text-teal-deep">{savedNotice}</div>
-          )}
+          {saveError && <Notice tone="error">{saveError}</Notice>}
+          {savedNotice && <Notice tone="success">{savedNotice}</Notice>}
         </div>
       )}
 
       {draft.restoredNotice && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal/30 bg-teal-soft px-3.5 py-2 text-[12.5px] text-teal-deep">
+        <Notice
+          tone="success"
+          className="mb-4"
+          action={
+            <button type="button" className="btn-quiet text-teal-deep" onClick={draft.dismissRestoredNotice}>
+              Dismiss
+            </button>
+          }
+        >
           <span className="inline-flex items-center gap-1.5">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Your saved draft from this browser was restored.
           </span>
-          <button type="button" className="btn-quiet text-teal-deep" onClick={draft.dismissRestoredNotice}>
-            Dismiss
-          </button>
-        </div>
+        </Notice>
       )}
 
       {failed && (
-        <div role="alert" className="mb-4 rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
+        <Notice tone="error" className="mb-4">
           Your browser blocked clipboard access. Open the Edit or Preview tab, select the text and copy it manually.
-        </div>
+        </Notice>
       )}
 
       {/* Editor + preview */}
       <div className={`grid gap-5 ${mode === "split" ? "lg:grid-cols-2" : "grid-cols-1"}`}>
         {mode !== "preview" && (
           <section className="paper-card overflow-hidden" aria-label="Brief editor">
-            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-              <span className="eyebrow">Markdown source</span>
+            <div className="flex items-center justify-between border-b border-line bg-paper px-4 py-2.5">
+              <span className="eyebrow inline-flex items-center gap-1.5"><FilePenLine className="h-3.5 w-3.5" aria-hidden="true" /> Markdown source</span>
               <span className="font-mono text-[11px] text-ink-faint">{draft.markdown.split(/\r?\n/).length} lines</span>
             </div>
             <div className="border-b border-line px-4 py-2.5">
@@ -303,7 +388,7 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
 
         {mode !== "edit" && (
           <section className="paper-card overflow-hidden" aria-label="Brief preview">
-            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+            <div className="flex items-center justify-between border-b border-line bg-paper px-4 py-2.5">
               <span className="eyebrow inline-flex items-center gap-1.5">
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Document preview
               </span>
@@ -322,12 +407,15 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
       {/* Deliverables checklist (interactive ticks, reflected in copy) */}
       {result.deliverables.length > 0 && (
         <section className="mt-8" aria-labelledby="sec-deliverables">
-          <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2 id="sec-deliverables" className="font-display text-[21px] text-ink">
-              Deliverables checklist
-            </h2>
-            <span className="text-[12px] text-ink-muted">Confirmed scope only · {result.deliverables.length} item{result.deliverables.length === 1 ? "" : "s"}</span>
-          </div>
+          <SectionHeader
+            id="sec-deliverables"
+            title="Deliverables checklist"
+            meta={
+              <span>
+                Confirmed scope only · {result.deliverables.filter((d) => isDeliverableChecked(d.title)).length}/{result.deliverables.length} ticked
+              </span>
+            }
+          />
           <ul className="paper-card divide-y divide-line" data-testid="deliverables-list">
             {result.deliverables.map((d) => {
               const isChecked = isDeliverableChecked(d.title);
@@ -361,9 +449,7 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
       {/* Pending decisions + questions */}
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <section aria-labelledby="sec-pending" data-testid="pending-decisions">
-          <h2 id="sec-pending" className="mb-3 font-display text-[21px] text-ink">
-            Pending decisions
-          </h2>
+          <SectionHeader id="sec-pending" title="Pending decisions" />
           {pendingDecisions.length === 0 ? (
             <p className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-4 text-[13px] text-ink-muted">
               No standard decisions are missing for this project type.
@@ -384,9 +470,7 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
         </section>
 
         <section aria-labelledby="sec-open-questions" data-testid="open-questions">
-          <h2 id="sec-open-questions" className="mb-3 font-display text-[21px] text-ink">
-            Open questions
-          </h2>
+          <SectionHeader id="sec-open-questions" title="Open questions" meta={openQuestions.length > 0 ? `${openQuestions.length} listed in the brief` : undefined} />
           {openQuestions.length === 0 ? (
             <p className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-4 text-[13px] text-ink-muted">
               No clarification questions were generated for this request.
@@ -409,25 +493,27 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
 
       {server && server.versions.length > 0 && (
         <section className="mt-8" aria-labelledby="sec-brief-versions" data-testid="brief-version-history">
-          <h2 id="sec-brief-versions" className="mb-3 flex items-center gap-2 font-display text-[21px] text-ink">
-            <History className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Brief version history
-          </h2>
+          <SectionHeader
+            id="sec-brief-versions"
+            title="Brief version history"
+            description="Every generated, edited and regenerated version is kept. Older versions are never overwritten."
+          />
           <ul className="paper-card divide-y divide-line">
             {server.versions.map((v) => (
               <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12.5px]">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[11.5px] text-ink-faint">v{v.version_number}</span>
-                  <span className="font-medium text-ink">{v.title || "Untitled"}</span>
-                  <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">{SOURCE_LABEL[v.source] ?? v.source}</span>
-                  {v.status === "current" && <span className="rounded bg-teal-soft px-1.5 py-0.5 text-[10.5px] font-medium text-teal-deep">Current</span>}
-                  {v.status === "pending_review" && <span className="rounded bg-amber-soft px-1.5 py-0.5 text-[10.5px] font-medium text-amber">Awaiting review</span>}
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11.5px] font-medium text-ink-muted">v{v.version_number}</span>
+                  <span className="truncate font-medium text-ink">{v.title || "Untitled"}</span>
+                  <Pill tone="neutral">{SOURCE_LABEL[v.source] ?? v.source}</Pill>
+                  {v.status === "current" && <Pill tone="teal">Current</Pill>}
+                  {v.status === "pending_review" && <Pill tone="amber">Awaiting review</Pill>}
                   {v.status === "superseded" && <span className="text-[10.5px] text-ink-faint">Superseded</span>}
                   <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
                     <Clock className="h-3 w-3" aria-hidden="true" /> {new Date(v.created_at).toLocaleString()}
                   </span>
                 </span>
                 <button type="button" className="btn-quiet text-teal" onClick={() => void openVersion(v)}>
-                  View
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" /> View
                 </button>
               </li>
             ))}

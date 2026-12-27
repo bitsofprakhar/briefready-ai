@@ -1,7 +1,7 @@
-import { AlertTriangle, ArrowRight, Check, FolderOpen, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowRight, Check, Clock, FolderOpen, KeyRound, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
 import { AppHeader } from "./components/AppHeader";
+import { EmptyState, Notice, Pill, SectionHeader, Skeleton, Spinner } from "./components/ui";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { BriefEditor } from "./pages/BriefEditor";
 import { ClientClarificationPage } from "./pages/ClientClarificationPage";
@@ -31,6 +31,14 @@ function HomePage({
   const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
+    // A fresh visitor has no owner key yet: skip the request instead of getting a 401.
+    let hasKey = false;
+    try {
+      hasKey = Boolean(localStorage.getItem("briefready.owner_key"));
+    } catch {
+      hasKey = false;
+    }
+    if (!hasKey) return;
     listProjects()
       .then((res) => setProjects(res.projects))
       .catch(() => undefined);
@@ -60,8 +68,11 @@ function HomePage({
     }
   };
 
+  const statusTone = (status: string) => (status === "completed" ? "teal" : status === "failed" || status === "interrupted" ? "brick" : status === "running" || status === "queued" ? "amber" : "neutral");
+  const statusLabel: Record<string, string> = { completed: "Analysed", failed: "Failed", interrupted: "Interrupted", running: "Analysing", queued: "Queued", none: "Empty" };
+
   return (
-    <div className="mx-auto max-w-page px-4 pb-20 pt-8 sm:px-6 lg:px-10">
+    <div className="mx-auto max-w-page px-4 pb-16 pt-2 sm:px-6 lg:px-10">
       <RequestWorkspace
         initialText=""
         maxChars={health?.max_input_chars ?? 12000}
@@ -72,34 +83,49 @@ function HomePage({
         allowUploads
       />
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <section aria-labelledby="sec-projects" data-testid="projects-list">
-          <div className="mb-3 flex items-center gap-2">
-            <FolderOpen className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-            <h2 id="sec-projects" className="font-display text-[21px] text-ink">Your projects on this browser</h2>
-          </div>
+      <div className="mt-12 grid gap-8 border-t border-line pt-8 lg:grid-cols-12 lg:gap-10">
+        <section aria-labelledby="sec-projects" data-testid="projects-list" className="lg:col-span-7">
+          <SectionHeader
+            id="sec-projects"
+            eyebrow="Continue where you left off"
+            title="Your projects on this browser"
+            meta={
+              projects.length > 0 ? (
+                <span>
+                  {projects.length} saved
+                </span>
+              ) : undefined
+            }
+          />
           {projects.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-4 text-[13px] text-ink-muted">
-              Projects you analyse are saved here automatically — no account needed. Refresh or reopen this page to continue where you left off.
-            </p>
+            <EmptyState icon={<FolderOpen className="h-4 w-4 text-ink-muted" aria-hidden="true" />} title="No projects yet">
+              Projects you analyse are saved here automatically — no account needed. Refresh or reopen this page to continue.
+            </EmptyState>
           ) : (
-            <ul className="paper-card divide-y divide-line">
+            <ul className="paper-card divide-y divide-line overflow-hidden">
               {projects.map((p) => (
                 <li key={p.id}>
                   <button
                     type="button"
                     onClick={() => navigate(`/projects/${p.id}`)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-paper"
+                    className="group flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-paper focus-visible:bg-paper focus-visible:outline-none"
                     data-testid={`project-${p.id}`}
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate text-[14px] font-medium text-ink">{p.title}</span>
-                      <span className="text-[11.5px] text-ink-muted">
-                        {p.status} · {p.confirmed_count} confirmed · {p.question_count} question(s) · {p.source_count} source(s) ·{" "}
-                        {new Date(p.updated_at).toLocaleString()}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-[14px] font-medium text-ink">{p.title}</span>
+                        <Pill tone={statusTone(p.status) as "teal" | "amber" | "brick" | "neutral"}>{statusLabel[p.status] ?? p.status}</Pill>
+                      </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-ink-muted">
+                        <span>{p.confirmed_count} confirmed</span>
+                        <span>{p.question_count} question{p.question_count === 1 ? "" : "s"}</span>
+                        <span>{p.source_count} source{p.source_count === 1 ? "" : "s"}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" aria-hidden="true" /> {new Date(p.updated_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                        </span>
                       </span>
                     </span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                    <ArrowRight className="h-4 w-4 shrink-0 text-ink-faint transition group-hover:translate-x-0.5 group-hover:text-teal" aria-hidden="true" />
                   </button>
                 </li>
               ))}
@@ -107,33 +133,34 @@ function HomePage({
           )}
         </section>
 
-        <section aria-labelledby="sec-recover" data-testid="recover-section">
-          <div className="mb-3 flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-            <h2 id="sec-recover" className="font-display text-[21px] text-ink">Recover a project on another device</h2>
-          </div>
+        <section aria-labelledby="sec-recover" data-testid="recover-section" className="lg:col-span-5">
+          <SectionHeader id="sec-recover" eyebrow="On another device" title="Recover a project" />
           <div className="paper-card px-4 py-4">
             <p className="text-[13px] leading-relaxed text-ink-soft">
-              Projects are tied to the browser that created them. On another device, paste the project’s recovery code (found under
-              “Recovery code” in the project) to open it here.
+              Projects are tied to the browser that created them. Paste a project’s recovery code (found under “Recovery code” in the
+              project) to open it here.
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
                 value={recoverCode}
                 onChange={(e) => setRecoverCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void recover();
+                }}
                 placeholder="Paste recovery code"
                 aria-label="Recovery code"
-                className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-[12.5px] text-ink focus:border-teal focus:outline-none"
+                className="field min-w-0 flex-1 font-mono text-[12.5px]"
                 data-testid="home-recovery-input"
               />
-              <button type="button" className="btn-ghost" onClick={() => void recover()} disabled={recovering} data-testid="home-recover-button">
+              <button type="button" className="btn-ghost shrink-0" onClick={() => void recover()} disabled={recovering} data-testid="home-recover-button">
+                {recovering ? <Spinner className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
                 {recovering ? "Checking…" : "Open project"}
               </button>
             </div>
             {recoverError && (
-              <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
+              <Notice tone="error" className="mt-2">
                 {recoverError}
-              </p>
+              </Notice>
             )}
           </div>
         </section>
@@ -347,24 +374,28 @@ export default function App() {
       <main>
         {creating ? (
           <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-            <div className="paper-card overflow-hidden">
+            <div className="paper-card overflow-hidden" role="status" aria-live="polite" data-testid="creating-project">
               <div className="border-b border-line px-6 py-5">
                 <div className="eyebrow mb-1">Preparing your project</div>
-                <h1 className="font-display text-[26px] leading-tight text-ink">Reading the sources the way a careful lead would</h1>
+                <h1 className="font-display text-[24px] leading-tight text-ink">Reading the sources the way a careful lead would</h1>
                 <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-soft">
-                  Uploading and verifying {pendingUploads.length > 0 ? `${pendingUploads.length} file(s) and ` : ""}the request text. The
-                  analysis will open in your project workspace, where each step is marked complete only when the backend reports it.
+                  Verifying {pendingUploads.length > 0 ? `${pendingUploads.length} file${pendingUploads.length === 1 ? "" : "s"} and ` : ""}the request text.
+                  The analysis opens in your project workspace, where each step is marked complete only when the backend reports it.
                 </p>
               </div>
-              <div className="flex items-center gap-3 px-6 py-5 text-[13px] text-ink-soft">
-                <RefreshCw className="h-4 w-4 animate-spin text-teal" aria-hidden="true" /> Preparing sources…
+              <div className="flex items-center gap-3 px-6 py-4 text-[13px] text-ink-soft">
+                <Spinner className="h-4 w-4 text-teal" /> Preparing sources…
               </div>
-              {pendingText.trim() && (
-                <div className="border-t border-line bg-paper px-6 py-3 text-[12px] text-ink-muted">
-                  {pendingText.trim().slice(0, 140)}
-                  {pendingText.trim().length > 140 ? "…" : ""}
-                </div>
-              )}
+              <div className="space-y-2 border-t border-line bg-paper px-6 py-4" aria-hidden="true">
+                <Skeleton className="h-3 w-2/3" />
+                <Skeleton className="h-3 w-1/2" />
+                {pendingText.trim() && (
+                  <p className="pt-1 text-[12px] text-ink-muted">
+                    {pendingText.trim().slice(0, 140)}
+                    {pendingText.trim().length > 140 ? "…" : ""}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         ) : createError ? (
@@ -377,9 +408,9 @@ export default function App() {
             />
           </div>
         ) : (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
+          <div className="animate-fade-up">
             <HomePage navigate={navigate} onStartAnalysis={(text, uploads) => void startPersistent(text, uploads)} />
-          </motion.div>
+          </div>
         )}
       </main>
       <footer className="border-t border-line px-4 py-5 text-center text-[11.5px] text-ink-muted sm:px-6">
@@ -426,7 +457,7 @@ function RecoverPage({ navigate }: { navigate: (to: string) => void }) {
   return (
     <div className="min-h-screen bg-paper">
       <AppHeader onHome={() => navigate("/")} />
-      <main className="mx-auto max-w-xl px-4 py-12 sm:px-6">
+      <main className="mx-auto max-w-xl px-4 py-10 sm:px-6 sm:py-14">
         <div className="paper-card overflow-hidden">
           <div className="border-b border-line px-6 py-5">
             <div className="eyebrow mb-1">Recover a project</div>
@@ -436,23 +467,27 @@ function RecoverPage({ navigate }: { navigate: (to: string) => void }) {
             </p>
           </div>
           <div className="px-6 py-5">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submit();
+                }}
                 placeholder="Paste recovery code"
                 aria-label="Recovery code"
-                className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-[12.5px] text-ink focus:border-teal focus:outline-none"
+                className="field min-w-0 flex-1 font-mono text-[12.5px]"
                 data-testid="recover-code-input"
               />
-              <button type="button" className="btn-primary" onClick={() => void submit()} disabled={busy} data-testid="recover-submit">
+              <button type="button" className="btn-primary shrink-0" onClick={() => void submit()} disabled={busy} data-testid="recover-submit">
+                {busy ? <Spinner className="h-3.5 w-3.5" /> : null}
                 {busy ? "Checking…" : "Open project"}
               </button>
             </div>
             {error && (
-              <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
+              <Notice tone="error" className="mt-2">
                 {error}
-              </p>
+              </Notice>
             )}
             {projects && (
               <ul className="mt-4 space-y-2">
@@ -467,9 +502,9 @@ function RecoverPage({ navigate }: { navigate: (to: string) => void }) {
               </ul>
             )}
           </div>
-          <div className="border-t border-line bg-paper px-6 py-3 text-[12px] text-ink-muted">
-            <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-amber" aria-hidden="true" />
-            Anyone with this code can manage the project. You can replace it at any time from the project page.
+          <div className="flex items-start gap-2 border-t border-line bg-paper px-6 py-3 text-[12px] leading-relaxed text-ink-muted">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber" aria-hidden="true" />
+            <span>Anyone with this code can manage the project. You can replace it at any time from the project page.</span>
           </div>
         </div>
       </main>

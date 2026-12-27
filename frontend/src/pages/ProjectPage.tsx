@@ -1,9 +1,25 @@
-import { AlertTriangle, ArrowRight, Check, Copy, FileText, KeyRound, MessageSquareText, Paperclip, RefreshCw, Trash2, Wifi, WifiOff } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Clock,
+  Copy,
+  FileText,
+  KeyRound,
+  MessageSquareText,
+  Paperclip,
+  RefreshCw,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { AnalysisWorkspace } from "../components/AnalysisWorkspace";
 import { AnalyzingPanel } from "../components/AnalyzingPanel";
 import { SharePanel } from "../components/SharePanel";
+import { WorkflowBar } from "../components/WorkflowBar";
+import type { WorkflowStepKey } from "../utils/workflow";
+import { Notice, Pill, SectionHeader, Spinner } from "../components/ui";
 import { BriefEditor } from "../pages/BriefEditor";
 import { ApiError } from "../types/analysis";
 import type { ConnectionState } from "../hooks/useProject";
@@ -30,12 +46,12 @@ const CONNECTION_LABEL: Record<ConnectionState, string> = {
 function ConnectionBadge({ connection }: { connection: ConnectionState }) {
   const tone =
     connection === "live"
-      ? "border-teal/30 bg-teal-soft text-teal-deep"
+      ? "border-teal-line bg-teal-soft text-teal-deep"
       : connection === "offline"
         ? "border-brick-line bg-brick-soft text-brick"
         : "border-amber-line bg-amber-soft text-amber";
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] font-medium ${tone}`} data-testid="connection-state" data-state={connection}>
+    <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] font-medium ${tone}`} data-testid="connection-state" data-state={connection} role="status">
       {connection === "live" ? <Wifi className="h-3.5 w-3.5" aria-hidden="true" /> : <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />}
       {CONNECTION_LABEL[connection]}
     </span>
@@ -49,6 +65,34 @@ const ERROR_TITLES: Record<string, string> = {
   network_error: "Connection problem",
 };
 
+const STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" | "neutral"> = {
+  pending: "neutral",
+  shared: "slate",
+  answered: "amber",
+  under_review: "amber",
+  resolved: "teal",
+  needs_further_clarification: "brick",
+  withdrawn: "neutral",
+};
+const STATUS_LABEL: Record<string, string> = {
+  pending: "Not shared",
+  shared: "Awaiting client",
+  answered: "Answered — revalidating",
+  under_review: "Under review",
+  resolved: "Resolved",
+  needs_further_clarification: "Needs further clarification",
+  withdrawn: "Withdrawn",
+};
+
+const SOURCE_KIND_LABEL: Record<string, string> = {
+  text: "Client text",
+  pdf: "PDF",
+  docx: "Word document",
+  image: "Screenshot",
+  transcript: "Transcript",
+  clarification_answer: "Client answer",
+};
+
 export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) {
   const { state, loading, error, refresh, connection, stages } = useProject({ projectId });
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -56,7 +100,13 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
   const [actionError, setActionError] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string>("");
-  const [changes, setChanges] = useState<{ added: { title: string; classification: string }[]; removed: { title: string; classification: string }[]; changed: { title: string; from: string; to: string }[] } | null>(null);
+  const [changes, setChanges] = useState<{
+    from_version: number | null;
+    to_version: number | null;
+    added: { title: string; classification: string }[];
+    removed: { title: string; classification: string }[];
+    changed: { title: string; from: string; to: string }[];
+  } | null>(null);
   const { copied, copy } = useCopy();
 
   // Visible notice for live updates: driven by the analysis version advancing (a revalidation
@@ -100,13 +150,15 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     };
   }, [projectId, state?.analysis_version, state]);
 
-  // Default selection: blocker + high questions not yet shared, when an analysis first appears.
+  // Default selection: blocker + high questions not yet shared. Re-evaluated when questions first
+  // arrive (the analysis may still be running when the page opens), not only when the version changes.
+  const questionCount = state?.questions.length ?? 0;
   useEffect(() => {
     if (!state || selected.size > 0) return;
     const preselect = state.questions.filter((q) => (q.priority === "blocker" || q.priority === "high") && q.status === "pending").map((q) => q.id);
     if (preselect.length > 0) setSelected(new Set(preselect));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state?.analysis_version]);
+  }, [state?.analysis_version, questionCount, state?.analysis_status]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -129,12 +181,34 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
 
   const selectedIds = useMemo(() => selected, [selected]);
 
+  const scrollTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const goToStep = (step: WorkflowStepKey) => {
+    if (step === "finalize") {
+      navigate(`/projects/${projectId}/brief`);
+      return;
+    }
+    if (step === "clarify" || step === "resolve") {
+      scrollTo("decision-centre");
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   if (loading && !state) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
-        <div className="paper-card px-6 py-10 text-center">
-          <RefreshCw className="mx-auto mb-3 h-5 w-5 animate-spin text-teal" aria-hidden="true" />
-          <p className="text-[14px] text-ink-soft">Loading your project…</p>
+      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6" data-testid="project-loading">
+        <div className="paper-card overflow-hidden">
+          <div className="flex items-center gap-2.5 border-b border-line px-6 py-4 text-[13px] text-ink-soft">
+            <Spinner className="h-4 w-4 text-teal" /> Loading your project…
+          </div>
+          <div className="space-y-3 px-6 py-5" aria-hidden="true">
+            <div className="h-3 w-1/3 animate-pulse rounded-md bg-paper-sunk" />
+            <div className="h-3 w-2/3 animate-pulse rounded-md bg-paper-sunk" />
+            <div className="h-3 w-1/2 animate-pulse rounded-md bg-paper-sunk" />
+          </div>
         </div>
       </div>
     );
@@ -144,7 +218,7 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     const title = ERROR_TITLES[error.code] ?? "This project could not be opened";
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="paper-card overflow-hidden" role="alert">
+        <div className="paper-card overflow-hidden" role="alert" data-testid="project-error">
           <div className="flex items-start gap-3.5 border-b border-brick-line bg-brick-soft/60 px-6 py-5">
             <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brick-line bg-paper-raised text-brick">
               <KeyRound className="h-4 w-4" aria-hidden="true" />
@@ -159,15 +233,19 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
             <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
               Projects are tied to the browser that created them. To open this project on another device, enter its recovery code below.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <input
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && recoveryCode.trim()) navigate(`/recover?code=${encodeURIComponent(recoveryCode.trim())}`);
+                }}
                 placeholder="Paste recovery code"
-                className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-[12.5px] text-ink focus:border-teal focus:outline-none"
+                aria-label="Recovery code"
+                className="field min-w-0 flex-1 font-mono text-[12.5px]"
                 data-testid="recovery-input"
               />
-              <button type="button" className="btn-primary" onClick={() => navigate(`/recover?code=${encodeURIComponent(recoveryCode.trim())}`)}>
+              <button type="button" className="btn-primary shrink-0" onClick={() => navigate(`/recover?code=${encodeURIComponent(recoveryCode.trim())}`)}>
                 Recover project
               </button>
             </div>
@@ -180,7 +258,7 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
               <RefreshCw className="h-4 w-4" aria-hidden="true" /> Retry
             </button>
           </div>
-        </motion.div>
+        </div>
       </div>
     );
   }
@@ -212,7 +290,7 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
   if ((state.analysis_status === "failed" || state.analysis_status === "interrupted") && !analysis) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-        <div className="paper-card overflow-hidden" role="alert">
+        <div className="paper-card overflow-hidden" role="alert" data-testid="analysis-failed">
           <div className="flex items-start gap-3.5 border-b border-brick-line bg-brick-soft/60 px-6 py-5">
             <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brick-line bg-paper-raised text-brick">
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
@@ -253,23 +331,60 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     );
   }
 
+  const statusStrip = state.rounds.length > 0 && (
+    <div className="mb-4 flex flex-wrap gap-2" data-testid="round-status-strip">
+      {state.rounds.map((round) => (
+        <div key={round.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[11.5px]">
+          <span className="font-semibold text-ink">Round {round.round_number}</span>
+          {round.questions.map((q) => (
+            <span key={q.id} title={q.question} data-testid={`round-status-${q.question_id}`}>
+              <Pill tone={STATUS_TONE[q.status] ?? "neutral"}>
+                {q.status === "resolved" ? "✓ " : q.status === "needs_further_clarification" ? "! " : ""}
+                {STATUS_LABEL[q.status] ?? q.status}
+              </Pill>
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   // ------------------------------------------------------------------ brief view
   if (view === "brief") {
     return (
-      <BriefEditor
-        result={analysis}
-        onBackToAnalysis={() => navigate(`/projects/${projectId}`)}
-        onNewRequest={onNewRequest}
-        server={{
-          projectId,
-          versions: state.brief_versions,
-          current: state.current_brief,
-          pending: state.pending_brief,
-          onChanged: async () => {
-            await refresh();
-          },
-        }}
-      />
+      <div className="mx-auto max-w-page px-4 pt-4 sm:px-6 lg:px-10">
+        <WorkflowBar state={state} view="brief" onGo={goToStep} />
+        {newNotice && state.analysis_version > 1 && (
+          <Notice
+            tone="success"
+            className="mb-4"
+            data-testid="live-update-notice"
+            action={
+              !revalidating ? (
+                <button type="button" className="btn-quiet text-teal-deep" onClick={() => setNoticeVersion(null)} aria-label="Dismiss notice">
+                  Dismiss
+                </button>
+              ) : undefined
+            }
+          >
+            {newNotice}
+          </Notice>
+        )}
+        <BriefEditor
+          result={analysis}
+          onBackToAnalysis={() => navigate(`/projects/${projectId}`)}
+          onNewRequest={onNewRequest}
+          server={{
+            projectId,
+            versions: state.brief_versions,
+            current: state.current_brief,
+            pending: state.pending_brief,
+            onChanged: async () => {
+              await refresh();
+            },
+          }}
+        />
+      </div>
     );
   }
 
@@ -296,49 +411,75 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     });
   };
 
-  const statusTone = (status: string) => {
-    if (status === "resolved") return "bg-teal-soft text-teal-deep";
-    if (status === "needs_further_clarification") return "bg-brick-soft text-brick";
-    if (status === "shared" || status === "answered" || status === "under_review") return "bg-slateblue-soft text-slateblue";
-    if (status === "withdrawn") return "bg-paper-sunk text-ink-faint";
-    return "bg-paper-sunk text-ink-muted";
-  };
-  const statusLabel: Record<string, string> = {
-    pending: "Not shared",
-    shared: "Awaiting client",
-    answered: "Answered — revalidating",
-    under_review: "Under review",
-    resolved: "Resolved",
-    needs_further_clarification: "Needs further clarification",
-    withdrawn: "Withdrawn",
-  };
+  // ------------------------------------------------------------------ next best action (derived from state)
+  const openQs = state.questions.filter((q) => q.status === "pending");
+  const waitingQs = state.questions.filter((q) => q.status === "shared" || q.status === "answered" || q.status === "under_review");
+  const followUpQs = state.questions.filter((q) => q.status === "needs_further_clarification");
+  let nextAction: { text: string; label: string; onClick: () => void } | null = null;
+  if (state.pending_brief) {
+    nextAction = {
+      text: `A regenerated brief (v${state.pending_brief.version_number}) from the client's answers is ready. Your manual edits were kept.`,
+      label: "Review in brief editor",
+      onClick: () => navigate(`/projects/${projectId}/brief`),
+    };
+  } else if (waitingQs.length > 0) {
+    nextAction = {
+      text: `${waitingQs.length} question${waitingQs.length === 1 ? " is" : "s are"} with the client. Answers arrive here automatically — no refresh needed.`,
+      label: "View round status",
+      onClick: () => scrollTo("decision-centre"),
+    };
+  } else if (followUpQs.length > 0) {
+    nextAction = {
+      text: `${followUpQs.length} answer${followUpQs.length === 1 ? "" : "s"} need a follow-up. Select them below and start the next round.`,
+      label: "Go to Decision centre",
+      onClick: () => scrollTo("decision-centre"),
+    };
+  } else if (openQs.length > 0) {
+    nextAction = {
+      text: `${openQs.length} question${openQs.length === 1 ? "" : "s"} ready to send. Review the selection, then share a secure link with your client.`,
+      label: "Review & share",
+      onClick: () => scrollTo("decision-centre"),
+    };
+  } else if (state.questions.length === 0) {
+    nextAction = {
+      text: "No clarification questions were generated — the request was specific enough. Review the brief and send it.",
+      label: "Open brief editor",
+      onClick: () => navigate(`/projects/${projectId}/brief`),
+    };
+  } else {
+    nextAction = {
+      text: "All questions are resolved and no contradictions remain. Review the regenerated brief and send it to your client.",
+      label: "Open brief editor",
+      onClick: () => navigate(`/projects/${projectId}/brief`),
+    };
+  }
 
   return (
     <div>
       {/* Project bar */}
       <div className="mx-auto max-w-page px-4 pt-4 sm:px-6 lg:px-10">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper-raised px-3.5 py-2.5 text-[12px]">
-          <div className="flex flex-wrap items-center gap-2 text-ink-muted">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-line bg-paper-raised px-3.5 py-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-muted">
             <button type="button" className="btn-quiet" onClick={onNewRequest}>
-              ← New request
+              ← All projects
             </button>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-line-strong">|</span>
             <span data-testid="project-id" className="font-mono text-[11px]">{projectId.slice(0, 8)}</span>
             <span aria-hidden="true">·</span>
             <span data-testid="analysis-version">Analysis v{state.analysis_version}</span>
             <span aria-hidden="true">·</span>
             <ConnectionBadge connection={connection} />
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" className="btn-quiet" onClick={() => setShowKey((v) => !v)} data-testid="toggle-recovery-code">
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" className="btn-quiet" onClick={() => setShowKey((v) => !v)} data-testid="toggle-recovery-code" aria-expanded={showKey}>
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Recovery code
             </button>
             <button type="button" className="btn-quiet" onClick={() => void run(() => startAnalysis(projectId))} disabled={busy} data-testid="reanalyse">
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Re-analyse
+              <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} aria-hidden="true" /> Re-analyse
             </button>
             <button
               type="button"
-              className="btn-quiet text-brick"
+              className="btn-quiet text-brick hover:bg-brick-soft hover:text-brick"
               onClick={() => {
                 if (window.confirm("Delete this project and all its sources, answers and brief versions?")) {
                   void deleteProject(projectId).then(() => onNewRequest());
@@ -346,7 +487,7 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
               }}
               data-testid="delete-project"
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete project
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete
             </button>
           </div>
         </div>
@@ -355,19 +496,19 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
           <div className="mb-4 rounded-xl border border-line bg-paper-raised px-4 py-3 text-[12.5px] leading-relaxed text-ink-soft" data-testid="recovery-panel">
             <div className="eyebrow mb-1">Project recovery code</div>
             <p>
-              This project is tied to this browser (no login). Save this code somewhere safe to open the project on another device, or
-              paste it in the “Recover project” box on the home page. Anyone with this code can manage the project, so keep it private.
+              This project is tied to this browser (no login). Save this code to open the project on another device, or paste it in the
+              “Recover a project” box on the home page. Anyone with this code can manage the project, so keep it private.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-[11.5px] text-ink" data-testid="recovery-code">
+              <code className="token min-w-0 flex-1 break-all text-[11.5px]" data-testid="recovery-code">
                 {localStorage.getItem("briefready.owner_key") ?? ""}
               </code>
-              <button type="button" className="btn-ghost" onClick={() => void copy(localStorage.getItem("briefready.owner_key") ?? "")}>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => void copy(localStorage.getItem("briefready.owner_key") ?? "")}>
                 {copied ? <Check className="h-4 w-4 text-teal" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />} Copy
               </button>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost btn-sm"
                 onClick={() => {
                   if (window.confirm("Replace the recovery code? The old code will stop working immediately.")) {
                     void rotateOwnerKey(projectId).then((res) => {
@@ -389,79 +530,94 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
           </div>
         )}
 
-        {actionError && (
-          <div role="alert" className="mb-4 rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
-            {actionError}
-          </div>
-        )}
+        <WorkflowBar state={state} view="analysis" onGo={goToStep} />
 
-        {newNotice && state.analysis_version > 1 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal/30 bg-teal-soft px-3.5 py-2 text-[12.5px] text-teal-deep" data-testid="live-update-notice" role="status">
-            <span className="inline-flex items-center gap-1.5">
-              <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" /> {newNotice}
-            </span>
-            <span className="flex items-center gap-1.5">
-              {!revalidating && (
-                <button type="button" className="btn-quiet text-teal-deep" onClick={() => navigate(`/projects/${projectId}/brief`)}>
-                  View brief <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <div className="space-y-2.5">
+          {actionError && (
+            <Notice tone="error">
+              {actionError}
+            </Notice>
+          )}
+
+          {newNotice && state.analysis_version > 1 && (
+            <Notice
+              tone="success"
+              data-testid="live-update-notice"
+              action={
+                <>
+                  {!revalidating && (
+                    <button type="button" className="btn-quiet text-teal-deep" onClick={() => navigate(`/projects/${projectId}/brief`)}>
+                      View brief <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  {!revalidating && (
+                    <button type="button" className="btn-quiet text-teal-deep" onClick={() => setNoticeVersion(null)} aria-label="Dismiss notice">
+                      Dismiss
+                    </button>
+                  )}
+                </>
+              }
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" /> {newNotice}
+              </span>
+            </Notice>
+          )}
+
+          {state.pending_brief && (
+            <Notice
+              tone="warning"
+              data-testid="pending-brief-notice"
+              action={
+                <button type="button" className="btn-ghost btn-xs" onClick={() => navigate(`/projects/${projectId}/brief`)}>
+                  Review in brief editor
                 </button>
-              )}
-              {!revalidating && (
-                <button type="button" className="btn-quiet text-teal-deep" onClick={() => setNoticeVersion(null)} aria-label="Dismiss notice">
-                  Dismiss
-                </button>
-              )}
-            </span>
-          </div>
-        )}
+              }
+            >
+              A regenerated brief (v{state.pending_brief.version_number}) is ready. Your manual edits were kept.
+            </Notice>
+          )}
 
-        {state.pending_brief && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-line bg-amber-soft px-3.5 py-2 text-[12.5px] text-ink" data-testid="pending-brief-notice">
-            <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5 text-amber" aria-hidden="true" /> A regenerated brief (v{state.pending_brief.version_number}) is ready. Your manual edits were kept.
-            </span>
-            <button type="button" className="btn-quiet text-teal-deep" onClick={() => navigate(`/projects/${projectId}/brief`)}>
-              Review in brief editor
-            </button>
-          </div>
-        )}
+          {nextAction && !newNotice && !state.pending_brief && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper-raised px-4 py-2.5 text-[12.5px] text-ink-soft" data-testid="next-action">
+              <span className="flex min-w-0 items-start gap-2">
+                <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
+                <span>{nextAction.text}</span>
+              </span>
+              <button type="button" className="btn-ghost btn-sm shrink-0" onClick={nextAction.onClick}>
+                {nextAction.label}
+              </button>
+            </div>
+          )}
+        </div>
 
-        {/* Clarification rounds status strip */}
-        {state.rounds.length > 0 && (
-          <div className="mb-4 flex flex-wrap gap-2" data-testid="round-status-strip">
-            {state.rounds.map((round) => (
-              <div key={round.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[11.5px]">
-                <span className="font-semibold text-ink">Round {round.round_number}</span>
-                {round.questions.map((q) => (
-                  <span
-                    key={q.id}
-                    className={`rounded px-1.5 py-0.5 font-medium ${statusTone(q.status)}`}
-                    title={q.question}
-                    data-testid={`round-status-${q.question_id}`}
-                  >
-                    {q.status === "resolved" ? "✓ " : q.status === "needs_further_clarification" ? "! " : ""}
-                    {statusLabel[q.status] ?? q.status}
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
+        {statusStrip}
 
         {changes && (changes.added.length > 0 || changes.removed.length > 0 || changes.changed.length > 0) && (
           <details className="mb-4 rounded-xl border border-line bg-paper-raised px-3.5 py-2.5 text-[12.5px]" data-testid="version-changes">
-            <summary className="cursor-pointer font-medium text-ink">
-              What changed after revalidation (v{state.analysis_version - 1} → v{state.analysis_version})
+            <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-ink">
+              <Clock className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+              What changed after revalidation (v{(state.analysis_version || 1) - 1} → v{state.analysis_version})
+              <span className="ml-auto text-[11px] font-normal text-ink-muted">show</span>
             </summary>
-            <div className="mt-2 space-y-1 text-ink-soft">
+            <div className="mt-2 space-y-1.5 border-t border-line pt-2 text-ink-soft">
               {changes.changed.map((c, i) => (
-                <p key={`c-${i}`}>Changed: <span className="font-medium">{c.title}</span> — {c.from} → {c.to}</p>
+                <p key={`c-${i}`} className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone="teal">Changed</Pill> <span className="font-medium text-ink">{c.title}</span>
+                  <span className="text-ink-muted">{c.from} → {c.to}</span>
+                </p>
               ))}
               {changes.added.map((c, i) => (
-                <p key={`a-${i}`}>Added: <span className="font-medium">{c.title}</span> ({c.classification})</p>
+                <p key={`a-${i}`} className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone="slate">Added</Pill> <span className="font-medium text-ink">{c.title}</span>
+                  <span className="text-ink-muted">({c.classification})</span>
+                </p>
               ))}
               {changes.removed.map((c, i) => (
-                <p key={`r-${i}`}>Removed: <span className="font-medium">{c.title}</span> ({c.classification})</p>
+                <p key={`r-${i}`} className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone="neutral">Removed</Pill> <span className="font-medium text-ink">{c.title}</span>
+                  <span className="text-ink-muted">({c.classification})</span>
+                </p>
               ))}
             </div>
           </details>
@@ -481,26 +637,28 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
       {/* Sources manager */}
       <section className="mx-auto max-w-page px-4 pb-16 sm:px-6 lg:px-10" aria-labelledby="sec-sources" data-testid="sources-manager">
         <div className="paper-card overflow-hidden">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
-            <div>
-              <div className="eyebrow mb-1">Project sources</div>
-              <h2 id="sec-sources" className="font-display text-[22px] leading-tight text-ink">Documents, screenshots and transcripts</h2>
-              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-                Add another source or remove one, then re-analyse. Raw files are never stored — only the extracted text and its source references.
-              </p>
-            </div>
+          <div className="border-b border-line px-5 py-4 sm:px-6">
+            <SectionHeader
+              id="sec-sources"
+              eyebrow="Project sources"
+              title="Documents, screenshots and transcripts"
+              description="Add another source or remove one, then re-analyse. Raw files are never stored — only the extracted text and its source references."
+              className="mb-0"
+            />
           </div>
           <ul className="divide-y divide-line" data-testid="sources-list">
             {sources.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-[13px] sm:px-6">
-                <span className="flex h-7 w-7 items-center justify-center rounded-md border border-line bg-paper text-ink-muted">
-                  {s.kind === "clarification_answer" ? <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" /> : s.kind === "text" ? <FileText className="h-3.5 w-3.5" aria-hidden="true" /> : <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-paper text-ink-muted">
+                  {s.kind === "clarification_answer" ? <MessageSquareText className="h-4 w-4" aria-hidden="true" /> : s.kind === "text" ? <FileText className="h-4 w-4" aria-hidden="true" /> : <Paperclip className="h-4 w-4" aria-hidden="true" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">{s.label}</span>
-                  <span className="text-[11.5px] text-ink-muted">
-                    {s.kind}
-                    {typeof s.char_count === "number" ? ` · ${formatNumber(s.char_count)} characters` : ""}
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate font-medium text-ink">{s.label}</span>
+                    <Pill tone={s.kind === "clarification_answer" ? "teal" : "neutral"}>{SOURCE_KIND_LABEL[s.kind] ?? s.kind}</Pill>
+                  </span>
+                  <span className="mt-0.5 block text-[11.5px] text-ink-muted">
+                    {typeof s.char_count === "number" ? `${formatNumber(s.char_count)} characters` : ""}
                     {s.meta && typeof s.meta.page_count === "number" ? ` · ${String(s.meta.page_count)} page(s)` : ""}
                     {s.meta && s.meta.ocr_used ? " · text extracted with OCR" : ""}
                   </span>
@@ -520,22 +678,22 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
             ))}
           </ul>
           <div className="border-t border-line bg-paper px-5 py-4 sm:px-6">
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-4 lg:grid-cols-2">
               <div>
-                <label htmlFor="add-source-text" className="eyebrow mb-1 block">Paste more client text (e.g. an email or meeting notes)</label>
+                <label htmlFor="add-source-text" className="field-label">Paste more client text (email, notes or transcript)</label>
                 <textarea
                   id="add-source-text"
                   value={addText}
                   onChange={(e) => setAddText(e.target.value)}
                   rows={3}
                   placeholder="Paste additional client messages, notes or a transcript here…"
-                  className="w-full resize-y rounded-lg border border-line bg-paper-raised px-3 py-2 text-[13px] leading-relaxed text-ink focus:border-teal focus:outline-none"
+                  className="field resize-y leading-relaxed"
                   data-testid="add-source-text"
                 />
               </div>
               <div className="flex flex-col justify-between gap-2">
                 <label className="block">
-                  <span className="eyebrow mb-1 block">Upload files (PDF, DOCX, PNG/JPG/WebP, TXT/MD)</span>
+                  <span className="field-label">Upload files (PDF, DOCX, PNG/JPG/WebP, TXT/MD)</span>
                   <input
                     type="file"
                     multiple
@@ -573,3 +731,4 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     </div>
   );
 }
+
