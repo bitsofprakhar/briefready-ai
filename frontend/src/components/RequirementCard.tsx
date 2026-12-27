@@ -1,7 +1,8 @@
 import { ChevronDown, CircleCheck, CircleHelp, Quote, ShieldAlert, Sparkles } from "lucide-react";
 import { useState } from "react";
-import type { EvidenceSpanV3, RequirementV3 } from "../types/analysis";
+import type { EvidenceSpanV3, RequirementV3, SemanticCheck } from "../types/analysis";
 import { CATEGORY_LABEL, QUOTE_STATUS_LABEL } from "../utils/format";
+import { Pill } from "./ui";
 
 interface Props {
   requirement: RequirementV3;
@@ -27,7 +28,7 @@ const FLAG_TEXT: Record<string, string> = {
   optional_suggestion: "Tentative/optional wording — not a confirmed requirement.",
   semantic_contradiction: "Semantic check: the interpretation conflicts with the evidence.",
   semantic_not_entailed: "Semantic check: the evidence does not support the full interpretation.",
-  semantic_uncertain: "Semantic check: the meaning is uncertain.",
+  semantic_uncertain: "Semantic check: the wording is not specific enough to confirm.",
 };
 
 const RELATION_LABEL: Record<string, string> = {
@@ -35,6 +36,13 @@ const RELATION_LABEL: Record<string, string> = {
   contradicts: "Conflicts with evidence",
   not_entailed: "Not supported by evidence",
   uncertain: "Uncertain",
+};
+
+const RELATION_TONE: Record<string, "teal" | "brick" | "amber"> = {
+  entails: "teal",
+  contradicts: "brick",
+  not_entailed: "brick",
+  uncertain: "amber",
 };
 
 function provenance(r: RequirementV3): string {
@@ -46,26 +54,50 @@ function provenance(r: RequirementV3): string {
   return label || loc;
 }
 
+/**
+ * Meaning verification is two separate questions:
+ *   SUPPORT — does the quoted evidence entail what the requirement says?
+ *   CLARITY — is the requirement specific enough to act on?
+ * Vague wording is a clarity problem, never an evidence-support failure.
+ */
+function supportSummary(checks: SemanticCheck[]): { relation: string; tone: "teal" | "brick" | "amber" } | null {
+  if (!checks.length) return null;
+  // Prefer the AI verifier's verdict for support; fall back to the deterministic check.
+  const ai = checks.find((c) => c.method === "ai" && c.relation !== "uncertain");
+  const rules = checks.find((c) => c.method === "rules");
+  const pick = ai ?? rules ?? checks[0];
+  // A rule-based contradiction is exact (negation polarity); keep it if the AI said uncertain.
+  const ruleContradiction = checks.find((c) => c.method === "rules" && c.relation === "contradicts");
+  const relation = ruleContradiction && pick.relation === "uncertain" ? "contradicts" : pick.relation;
+  return { relation, tone: RELATION_TONE[relation] ?? "amber" };
+}
+
+function claritySummary(r: RequirementV3): { label: string; tone: "teal" | "amber" } {
+  const flags = new Set(r.review_flags);
+  if (flags.has("optional_suggestion")) return { label: "Optional wording", tone: "amber" };
+  if (flags.has("vague_wording") || flags.has("semantic_uncertain")) return { label: "Vague wording", tone: "amber" };
+  if (flags.has("contradiction") || flags.has("negated_statement_as_requirement")) return { label: "Conflicting statement", tone: "amber" };
+  if (r.ambiguity_terms.length > 0) return { label: `Vague: ${r.ambiguity_terms.join(", ")}`, tone: "amber" };
+  return { label: "Clear", tone: "teal" };
+}
+
 export function RequirementCard({ requirement: r, variant, active, onSelect, onFocusEvidence, index }: Props) {
   const [open, setOpen] = useState(false);
   const hasFlags = r.review_flags.length > 0;
   const Icon = variant === "confirmed" ? CircleCheck : hasFlags ? ShieldAlert : CircleHelp;
   const iconColor = variant === "confirmed" ? "text-teal" : hasFlags ? "text-brick" : "text-amber";
+  const support = supportSummary(r.semantic_checks ?? []);
+  const clarity = claritySummary(r);
 
   return (
     <article
       id={`req-${r.id}`}
       data-testid={`requirement-${r.id}`}
-      className={`group relative rounded-xl border transition ${
-        active ? "border-teal bg-paper-raised shadow-lift" : "border-line bg-paper-raised hover:border-line-strong"
+      className={`group relative rounded-xl border bg-paper-raised transition ${
+        active ? "border-teal shadow-lift" : "border-line hover:border-line-strong"
       }`}
     >
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex w-full items-start gap-3 px-4 pb-2 pt-3.5 text-left"
-        aria-pressed={active}
-      >
+      <button type="button" onClick={onSelect} className="flex w-full items-start gap-3 px-4 pb-2 pt-3.5 text-left" aria-pressed={active}>
         <Icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${iconColor}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -76,40 +108,45 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
         </span>
       </button>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 pl-[44px] text-[11px] text-ink-muted">
-        <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-soft">{CATEGORY_LABEL[r.category] ?? r.category}</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2.5 pl-[44px] text-[11px] text-ink-muted">
+        <Pill tone="neutral">{CATEGORY_LABEL[r.category] ?? r.category}</Pill>
         {provenance(r) && (
           <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-muted" data-testid={`provenance-${r.id}`}>
             {provenance(r)}
           </span>
         )}
-        {r.is_inferred && <span className="font-medium text-amber">Inferred — not stated by client</span>}
-        {r.ambiguity_terms.length > 0 && (
-          <span className="inline-flex items-center gap-1 font-medium text-amber">
+        {r.is_inferred && <Pill tone="amber">Inferred — not stated by client</Pill>}
+        {r.ambiguity_terms.length > 0 && variant === "unclear" && (
+          <Pill tone="amber">
             <Sparkles className="h-3 w-3" aria-hidden="true" /> vague: {r.ambiguity_terms.join(", ")}
-          </span>
+          </Pill>
         )}
-        {hasFlags && variant === "unclear" && (
-          <span className="font-medium text-brick">
-            {r.review_flags.map((f) => FLAG_TEXT[f] ?? f).find((t) => t)}
-          </span>
-        )}
-        {!hasFlags && r.proposed_classification === "unclear" && <span>AI proposed: unclear</span>}
       </div>
 
-      <div className="border-t border-line/70 px-4 py-2 pl-[44px]">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="btn-quiet -ml-2"
-        >
+      {/* Support vs clarity at a glance — keeps the default card scannable. */}
+      {(support || variant === "unclear") && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2.5 pl-[44px]" data-testid={`verdict-${r.id}`}>
+          {support && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted" title="Evidence support: does the quoted evidence entail this requirement?">
+              <span className="font-semibold uppercase tracking-[0.06em] text-ink-faint">Support</span>
+              <Pill tone={support.tone}>{RELATION_LABEL[support.relation] ?? support.relation}</Pill>
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted" title="Clarity: is the requirement specific enough to act on?">
+            <span className="font-semibold uppercase tracking-[0.06em] text-ink-faint">Clarity</span>
+            <Pill tone={clarity.tone}>{clarity.label}</Pill>
+          </span>
+        </div>
+      )}
+
+      <div className="border-t border-line/70 px-4 py-1.5 pl-[44px]">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="btn-quiet -ml-2">
           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           {open ? "Hide details" : "Why this classification?"}
         </button>
 
         {open && (
-          <div className="mt-1 space-y-3 pb-3 text-[12.5px] leading-relaxed text-ink-soft" data-testid={`details-${r.id}`}>
+          <div className="mt-1 space-y-3.5 pb-3 text-[12.5px] leading-relaxed text-ink-soft" data-testid={`details-${r.id}`}>
             <div>
               <div className="eyebrow mb-1">Evidence</div>
               {r.source_quote ? (
@@ -132,7 +169,7 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
               )}
               {r.evidence.length > 0 && onFocusEvidence && (
                 <button type="button" className="btn-quiet mt-1 -ml-2 text-teal" onClick={() => onFocusEvidence(r.evidence[0])}>
-                  Show in original request
+                  Show in source
                 </button>
               )}
             </div>
@@ -154,19 +191,21 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
             {(r.semantic_checks?.length ?? 0) > 0 && (
               <div data-testid={`semantic-${r.id}`}>
                 <div className="eyebrow mb-1">Meaning verification</div>
+                <p className="mb-2 text-[12px] leading-relaxed text-ink-muted">
+                  Two separate checks: <strong className="font-medium text-ink-soft">support</strong> asks whether the quoted evidence entails this
+                  requirement; <strong className="font-medium text-ink-soft">clarity</strong> asks whether the wording is specific enough to act on.
+                </p>
                 <ul className="space-y-1.5">
                   {r.semantic_checks!.map((c, i) => (
-                    <li key={i} className="rounded-lg border border-line bg-paper px-2.5 py-1.5">
-                      <span className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-ink">
-                        <span className={c.relation === "entails" ? "text-teal-deep" : c.relation === "contradicts" || c.relation === "not_entailed" ? "text-brick" : "text-amber"}>
-                          {RELATION_LABEL[c.relation] ?? c.relation}
-                        </span>
+                    <li key={i} className="rounded-lg border border-line bg-paper px-2.5 py-2">
+                      <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium text-ink">
+                        <Pill tone={RELATION_TONE[c.relation] ?? "amber"}>{RELATION_LABEL[c.relation] ?? c.relation}</Pill>
                         <span className="font-normal text-ink-muted">
-                          {c.method === "ai" ? "AI semantic verifier" : "deterministic semantic check"} · confidence {Math.round(c.confidence * 100)}%
+                          {c.method === "ai" ? "AI semantic verifier" : "deterministic check"} · confidence {Math.round(c.confidence * 100)}%
                         </span>
-                        {c.optional && <span className="text-amber">optional wording</span>}
+                        {c.optional && <Pill tone="amber">optional wording</Pill>}
                       </span>
-                      {c.explanation && <span className="mt-0.5 block text-[12px] leading-relaxed text-ink-soft">{c.explanation}</span>}
+                      {c.explanation && <span className="mt-1 block text-[12px] leading-relaxed text-ink-soft">{c.explanation}</span>}
                     </li>
                   ))}
                 </ul>

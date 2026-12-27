@@ -7,6 +7,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-paper text-ink font-sans;
@@ -18,22 +19,56 @@
   :focus-visible {
     outline: 2px solid #0e6f66;
     outline-offset: 2px;
-    border-radius: 4px;
+    border-radius: 6px;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  summary::-webkit-details-marker {
+    display: none;
   }
 }
 
 @layer components {
+  /* ---- Buttons: one height scale (sm 32px / md 36px / lg 40px), consistent focus + disabled states ---- */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-paper transition
-      hover:bg-teal-deep focus-visible:outline-teal disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-[13.5px] font-medium text-paper shadow-inset transition
+      hover:bg-teal-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal
+      active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink disabled:active:translate-y-0;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-paper-raised px-3.5 py-2 text-sm font-medium text-ink transition
-      hover:border-line-strong hover:bg-paper focus-visible:outline-teal disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line bg-paper-raised px-3.5 text-[13.5px] font-medium text-ink transition
+      hover:border-line-strong hover:bg-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal
+      active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:bg-paper-raised;
   }
   .btn-quiet {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-muted transition hover:bg-paper-sunk hover:text-ink;
+    @apply inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-ink-muted transition
+      hover:bg-paper-sunk hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal
+      disabled:cursor-not-allowed disabled:opacity-40;
   }
+  .btn-lg {
+    @apply h-10 px-5 text-sm;
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-[12.5px];
+  }
+  .btn-xs {
+    @apply h-7 px-2.5 text-xs;
+  }
+
+  /* ---- Form controls ---- */
+  .field {
+    @apply block w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13.5px] text-ink placeholder:text-ink-faint transition
+      focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/15 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .field-sm {
+    @apply px-2.5 py-1.5 text-[12.5px];
+  }
+  .field-label {
+    @apply eyebrow mb-1 block;
+  }
+
+  /* ---- Surfaces ---- */
   .eyebrow {
     @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted;
   }
@@ -46,6 +81,10 @@
   .rule-label::after {
     content: "";
     @apply h-px flex-1 bg-line;
+  }
+  /* Inline code / tokens (links, recovery codes) */
+  .token {
+    @apply break-all rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-[12px] text-ink;
   }
 }
 
@@ -157,7 +196,19 @@ mark.ev-exclusion.is-active {
   border-radius: 8px;
 }
 
+/* Subtle entrance used on route/content changes (disabled under reduced motion below) */
+@keyframes br-fade-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up {
+  animation: br-fade-up 180ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {

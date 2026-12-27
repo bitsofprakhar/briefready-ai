@@ -133,8 +133,8 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
-        <span className="eyebrow">Source evidence</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-5 py-2.5">
+        <span className="eyebrow">Original source</span>
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
           {usedKinds.has("confirmed") && (
             <span className="inline-flex items-center gap-1.5">
@@ -171,13 +171,13 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
                 aria-selected={active}
                 data-testid={`source-tab-${s.kind}`}
                 onClick={() => setActiveSourceId(s.id)}
-                className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11.5px] font-medium transition ${
-                  active ? "border-teal bg-teal-soft text-teal-deep" : "border-line bg-paper-raised text-ink-soft hover:border-line-strong"
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11.5px] font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal ${
+                  active ? "border-teal bg-teal-soft text-teal-deep" : "border-line bg-paper-raised text-ink-soft hover:border-line-strong hover:text-ink"
                 }`}
               >
                 {SOURCE_ICON[s.kind] ?? <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
-                <span className="truncate">{s.label || sourceKindLabel(s.kind)}</span>
-                <span className="shrink-0 text-[10px] text-ink-muted">{sourceKindLabel(s.kind)}</span>
+                <span className="max-w-[160px] truncate">{s.label || sourceKindLabel(s.kind)}</span>
+                <span className={`shrink-0 rounded px-1 py-0.5 text-[10px] ${active ? "bg-paper/60 text-teal-deep" : "bg-paper-sunk text-ink-muted"}`}>{sourceKindLabel(s.kind)}</span>
               </button>
             );
           })}
@@ -237,9 +237,12 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
         )}
       </div>
 
-      <div className="border-t border-line px-5 py-2.5 text-[11.5px] leading-relaxed text-ink-muted">
-        Every highlight is anchored to an exact quote verified by the Python validation engine against this source text. Unverified or
-        missing items are never highlighted. Select any highlight to see its requirement on the right.
+      <div className="flex items-start gap-2 border-t border-line bg-paper px-5 py-2.5 text-[11.5px] leading-relaxed text-ink-muted">
+        <span aria-hidden="true" className="mt-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+        <span>
+          Every highlight is an exact quote verified against this source by the validation engine. Unverified or missing items are never
+          highlighted. Select a highlight to see its requirement.
+        </span>
       </div>
     </div>
   );

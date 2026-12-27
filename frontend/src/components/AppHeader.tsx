@@ -1,4 +1,4 @@
-import { Compass } from "lucide-react";
+import { Compass, Plus } from "lucide-react";
 
 interface Props {
   onHome: () => void;
@@ -13,8 +13,8 @@ export function AppHeader({ onHome, onNewAnalysis, showNew }: Props) {
         <button
           type="button"
           onClick={onHome}
-          className="group flex items-center gap-2.5 rounded-md text-left"
-          aria-label="BriefReady AI — start a new analysis"
+          className="group flex items-center gap-2.5 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+          aria-label="BriefReady AI — home"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-ink text-paper transition group-hover:bg-teal-deep">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
@@ -30,8 +30,8 @@ export function AppHeader({ onHome, onNewAnalysis, showNew }: Props) {
             AI proposes. Code verifies.
           </span>
           {showNew && onNewAnalysis && (
-            <button type="button" onClick={onNewAnalysis} className="btn-ghost !py-1.5 text-xs">
-              New request
+            <button type="button" onClick={onNewAnalysis} className="btn-ghost btn-sm">
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New request
             </button>
           )}
         </div>

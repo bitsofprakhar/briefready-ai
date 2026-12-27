@@ -23,6 +23,7 @@ export default {
           DEFAULT: "#0E6F66",
           soft: "#E1EFEC",
           deep: "#0A544D",
+          line: "#A9D2CC",
         },
         amber: {
           DEFAULT: "#9A5B12",
@@ -37,6 +38,7 @@ export default {
         slateblue: {
           DEFAULT: "#3F5573",
           soft: "#E5EAF1",
+          line: "#BFCBDA",
         },
       },
       fontFamily: {
@@ -47,6 +49,7 @@ export default {
       boxShadow: {
         sheet: "0 1px 0 rgba(28,36,48,0.04), 0 8px 28px -18px rgba(28,36,48,0.22)",
         lift: "0 1px 0 rgba(28,36,48,0.05), 0 18px 44px -24px rgba(28,36,48,0.30)",
+        inset: "inset 0 1px 0 rgba(255,255,255,0.5)",
       },
       borderRadius: {
         xl2: "1.1rem",

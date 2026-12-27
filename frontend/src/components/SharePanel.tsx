@@ -1,9 +1,10 @@
-import { Check, Copy, Link2, RotateCcw, ShieldOff } from "lucide-react";
+import { Check, Copy, Link2, RotateCcw, ShieldOff, Users } from "lucide-react";
 import { useState } from "react";
 import type { ClarificationRoundInfo, ProjectQuestion, ShareTokenInfo } from "../types/analysis";
 import { closeRound, createRound, revokeShareToken, rotateShareToken } from "../services/api";
 import { useCopy } from "../hooks/useCopy";
 import { PRIORITY_LABEL } from "../utils/format";
+import { Notice, Pill, Spinner, type Tone } from "./ui";
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "Not shared",
@@ -18,17 +19,20 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-const STATUS_TONE: Record<string, string> = {
-  pending: "bg-paper-sunk text-ink-muted",
-  shared: "bg-slateblue-soft text-slateblue",
-  answered: "bg-amber-soft text-amber",
-  under_review: "bg-amber-soft text-amber",
-  resolved: "bg-teal-soft text-teal-deep",
-  needs_further_clarification: "bg-brick-soft text-brick",
-  withdrawn: "bg-paper-sunk text-ink-faint",
-  open: "bg-teal-soft text-teal-deep",
-  closed: "bg-paper-sunk text-ink-muted",
+const STATUS_TONE: Record<string, Tone> = {
+  pending: "neutral",
+  shared: "slate",
+  answered: "amber",
+  under_review: "amber",
+  resolved: "teal",
+  needs_further_clarification: "brick",
+  withdrawn: "neutral",
+  open: "teal",
+  closed: "neutral",
+  cancelled: "neutral",
 };
+
+const PRIORITY_TONE: Record<string, Tone> = { blocker: "brick", high: "amber", medium: "slate" };
 
 interface Props {
   projectId: string;
@@ -38,6 +42,14 @@ interface Props {
   tokens: ShareTokenInfo[];
   onChanged: () => void | Promise<void>;
   onClearSelection: () => void;
+}
+
+function expiryLabel(iso: string): string {
+  const d = new Date(iso);
+  const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
+  const when = d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (days <= 0) return `expires ${when}`;
+  return `expires ${when} (${days} day${days === 1 ? "" : "s"})`;
 }
 
 export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, onChanged, onClearSelection }: Props) {
@@ -51,6 +63,11 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
   const [copiedLink, setCopiedLink] = useState(false);
 
   const selected = questions.filter((q) => selectedIds.has(q.id));
+  const selectedByPriority = {
+    blocker: selected.filter((q) => q.priority === "blocker").length,
+    high: selected.filter((q) => q.priority === "high").length,
+    medium: selected.filter((q) => q.priority === "medium").length,
+  };
 
   const share = async () => {
     if (selected.length === 0) {
@@ -129,75 +146,90 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
 
   return (
     <div className="space-y-4 border-b border-line px-5 py-4 sm:px-6" data-testid="share-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="eyebrow mb-1">Share with client</div>
-          <p className="max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-            Send a secure, expiring link so your client can answer the selected questions on any device without creating an account.
-            Answers arrive here automatically, become new evidence and trigger revalidation.
-          </p>
+      <div className="rounded-xl border border-line bg-paper p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-teal-soft text-teal-deep">
+              <Users className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-semibold text-ink">Share selected questions with your client</div>
+              <p className="mt-0.5 max-w-2xl text-[12.5px] leading-relaxed text-ink-soft">
+                Send a secure, expiring link. Your client answers on any device without an account; answers arrive here automatically, become
+                new evidence and trigger revalidation.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-paper-raised px-2 py-1 text-[11.5px] font-medium text-ink-soft" data-testid="selected-question-count">
+            <span className={`h-1.5 w-1.5 rounded-full ${selected.length > 0 ? "bg-teal" : "bg-line-strong"}`} aria-hidden="true" />
+            {selected.length} selected
+          </span>
         </div>
-        <span className="rounded-md border border-line bg-paper px-2 py-1 text-[11.5px] font-medium text-ink-soft" data-testid="selected-question-count">
-          {selected.length} selected
-        </span>
-      </div>
 
-      <div className="grid gap-3 sm:grid-cols-[1fr_170px]">
-        <label className="block">
-          <span className="eyebrow mb-1 block">Short message for your client (optional)</span>
-          <input
-            type="text"
-            value={contextMessage}
-            maxLength={300}
-            onChange={(e) => setContextMessage(e.target.value)}
-            placeholder="e.g. Please confirm these details so we can finalise your scope."
-            className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13px] text-ink focus:border-teal focus:outline-none"
-          />
-        </label>
-        <label className="block">
-          <span className="eyebrow mb-1 block">Link expires in</span>
-          <select
-            value={expiresDays}
-            onChange={(e) => setExpiresDays(Number(e.target.value))}
-            className="w-full rounded-lg border border-line bg-paper px-3 py-2 text-[13px] text-ink focus:border-teal focus:outline-none"
-          >
-            <option value={1}>1 day</option>
-            <option value={3}>3 days</option>
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-          </select>
-        </label>
-      </div>
+        {selected.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-10.5 sm:pl-[42px]">
+            <span className="text-[11.5px] text-ink-muted">Ready to send:</span>
+            {selectedByPriority.blocker > 0 && <Pill tone="brick">{selectedByPriority.blocker} blocker</Pill>}
+            {selectedByPriority.high > 0 && <Pill tone="amber">{selectedByPriority.high} high</Pill>}
+            {selectedByPriority.medium > 0 && <Pill tone="slate">{selectedByPriority.medium} medium</Pill>}
+          </div>
+        )}
 
-      {error && (
-        <p role="alert" className="rounded-lg border border-brick-line bg-brick-soft px-3 py-2 text-[12.5px] text-brick">
-          {error}
-        </p>
-      )}
+        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_170px]">
+          <label className="block">
+            <span className="field-label">Short message for your client (optional)</span>
+            <input
+              type="text"
+              value={contextMessage}
+              maxLength={300}
+              onChange={(e) => setContextMessage(e.target.value)}
+              placeholder="e.g. Please confirm these details so we can finalise your scope."
+              className="field"
+            />
+          </label>
+          <label className="block">
+            <span className="field-label">Link expires in</span>
+            <select value={expiresDays} onChange={(e) => setExpiresDays(Number(e.target.value))} className="field">
+              <option value={1}>1 day</option>
+              <option value={3}>3 days</option>
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+              <option value={30}>30 days</option>
+            </select>
+          </label>
+        </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-primary" onClick={() => void share()} disabled={busy || selected.length === 0} data-testid="share-with-client">
-          <Link2 className="h-4 w-4" aria-hidden="true" /> {busy ? "Creating link…" : "Share with client"}
-        </button>
-        {selected.length === 0 && <span className="text-[12px] text-ink-muted">Tick questions above to enable sharing.</span>}
+        {error && (
+          <Notice tone="error" className="mt-3">
+            {error}
+          </Notice>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" className="btn-primary btn-lg" onClick={() => void share()} disabled={busy || selected.length === 0} data-testid="share-with-client">
+            {busy ? <Spinner className="h-4 w-4" /> : <Link2 className="h-4 w-4" aria-hidden="true" />} {busy ? "Creating link…" : "Share with client"}
+          </button>
+          {selected.length === 0 && <span className="text-[12px] text-ink-muted">Tick questions above to enable sharing.</span>}
+        </div>
       </div>
 
       {createdLink && (
-        <div className="rounded-xl border border-teal/30 bg-teal-soft/60 p-3" data-testid="created-link">
-          <div className="eyebrow mb-1 !text-teal-deep">Clarification link ready — copy it now</div>
+        <div className="rounded-xl border border-teal-line bg-teal-soft/60 p-3.5" data-testid="created-link" role="status">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-teal-deep">
+            <Check className="h-3.5 w-3.5" aria-hidden="true" /> Clarification link ready — copy it now
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg border border-teal/30 bg-paper px-2.5 py-1.5 font-mono text-[12px] text-ink" data-testid="share-link-url">
+            <code className="min-w-0 flex-1 break-all rounded-lg border border-teal-line bg-paper px-2.5 py-2 font-mono text-[12px] text-ink" data-testid="share-link-url">
               {createdLink}
             </code>
-            <button type="button" className="btn-ghost" onClick={() => void copyLink(createdLink)} data-testid="copy-share-link">
-              {copiedLink ? <Check className="h-4 w-4 text-teal" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+            <button type="button" className="btn-primary btn-sm" onClick={() => void copyLink(createdLink)} data-testid="copy-share-link">
+              {copiedLink ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
               {copiedLink ? "Copied link" : "Copy link"}
             </button>
           </div>
           <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-muted">
-            For your security this full link is shown only now — the server stores only a hash. If you lose it, replace the link below.
-            Share it over WhatsApp, email or any messaging app.
+            For your security this full link is shown only now — the server stores only a hash. If you lose it, replace the link below. Share it
+            over WhatsApp, email or any messaging app.
           </p>
           {failed && <p className="mt-1 text-[12px] text-brick">Your browser blocked clipboard access. Select the link text and copy it manually.</p>}
         </div>
@@ -210,24 +242,21 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
             const activeToken = activeTokenByRound.get(round.id);
             const shareLink = createdRoundId === round.id ? createdLink : "";
             const answered = round.questions.filter((q) => q.answer_text).length;
+            const resolved = round.questions.filter((q) => q.status === "resolved").length;
+            const needsFollowUp = round.questions.filter((q) => q.status === "needs_further_clarification").length;
+            const pct = round.questions.length ? Math.round((answered / round.questions.length) * 100) : 0;
             return (
               <div key={round.id} className="rounded-xl border border-line bg-paper px-4 py-3" data-testid={`round-${round.round_number}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13.5px] font-semibold text-ink">Round {round.round_number}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${STATUS_TONE[round.status] ?? "bg-paper-sunk text-ink-muted"}`}>
-                      {STATUS_LABEL[round.status] ?? round.status}
-                    </span>
+                    <Pill tone={STATUS_TONE[round.status] ?? "neutral"}>{STATUS_LABEL[round.status] ?? round.status}</Pill>
                     <span className="text-[11.5px] text-ink-muted">
-                      {answered}/{round.questions.length} answered · created {new Date(round.created_at).toLocaleString()}
+                      {answered}/{round.questions.length} answered · {resolved} resolved
+                      {needsFollowUp > 0 ? ` · ${needsFollowUp} need follow-up` : ""}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {activeToken && (
-                      <span className="text-[11px] text-ink-muted">
-                        Link active until {new Date(activeToken.expires_at).toLocaleString()}
-                      </span>
-                    )}
                     {round.status === "open" && (
                       <button type="button" className="btn-quiet" onClick={() => void close(round.id)} data-testid={`close-round-${round.round_number}`}>
                         Close round
@@ -236,9 +265,22 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
                   </div>
                 </div>
 
+                <div className="mt-2 flex items-center gap-3">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper-sunk" aria-hidden="true">
+                    <div className="h-full rounded-full bg-teal transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <span className="text-[11px] tabular-nums text-ink-muted">{pct}%</span>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+                  <span>Created {new Date(round.created_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                  {activeToken && <span>· Link {expiryLabel(activeToken.expires_at)}</span>}
+                  {!activeToken && round.status === "open" && <span>· No active link</span>}
+                </div>
+
                 {shareLink && (
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <code className="min-w-0 flex-1 break-all rounded-md border border-line bg-paper-raised px-2 py-1 font-mono text-[11.5px] text-ink">{shareLink}</code>
+                    <code className="token min-w-0 flex-1 break-all text-[11.5px]">{shareLink}</code>
                     <button type="button" className="btn-quiet text-teal" onClick={() => void copyLink(shareLink)}>
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy
                     </button>
@@ -250,7 +292,7 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
                     <button type="button" className="btn-quiet text-ink-soft" onClick={() => void rotate(activeToken.id)} title="Issue a new link and invalidate this one">
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Replace link
                     </button>
-                    <button type="button" className="btn-quiet text-brick" onClick={() => void revoke(activeToken.id)} data-testid={`revoke-token-${round.round_number}`}>
+                    <button type="button" className="btn-quiet text-brick hover:bg-brick-soft" onClick={() => void revoke(activeToken.id)} data-testid={`revoke-token-${round.round_number}`}>
                       <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" /> Revoke link
                     </button>
                   </div>
@@ -258,23 +300,24 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
 
                 <ul className="mt-3 space-y-2">
                   {round.questions.map((q) => (
-                    <li key={q.id} className="rounded-lg border border-line bg-paper-raised px-3 py-2" data-testid={`round-question-${q.question_id}`}>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="font-semibold uppercase tracking-[0.06em] text-ink-muted">{PRIORITY_LABEL[q.priority] ?? q.priority}</span>
-                        <span className={`rounded px-1.5 py-0.5 font-medium ${STATUS_TONE[q.status] ?? "bg-paper-sunk text-ink-muted"}`} data-testid={`round-question-status-${q.question_id}`}>
-                          {STATUS_LABEL[q.status] ?? q.status}
+                    <li key={q.id} className="rounded-lg border border-line bg-paper-raised px-3 py-2.5" data-testid={`round-question-${q.question_id}`}>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <Pill tone={PRIORITY_TONE[q.priority] ?? "slate"}>{PRIORITY_LABEL[q.priority] ?? q.priority}</Pill>
+                        <span data-testid={`round-question-status-${q.question_id}`}>
+                          <Pill tone={STATUS_TONE[q.status] ?? "neutral"}>{STATUS_LABEL[q.status] ?? q.status}</Pill>
                         </span>
                       </div>
-                      <p className="mt-1 text-[13px] font-medium leading-snug text-ink">{q.question}</p>
+                      <p className="mt-1.5 text-[13px] font-medium leading-snug text-ink">{q.question}</p>
                       {q.answer_text && (
-                        <div className="mt-1.5 rounded-md border border-teal/20 bg-teal-soft/40 px-2.5 py-1.5 text-[12.5px] text-ink-soft" data-testid={`round-answer-${q.question_id}`}>
+                        <div className="mt-2 rounded-md border border-teal-line/70 bg-teal-soft/40 px-2.5 py-1.5 text-[12.5px] leading-relaxed text-ink-soft" data-testid={`round-answer-${q.question_id}`}>
                           <span className="font-medium text-teal-deep">Client answer: </span>
                           {q.answer_text}
                         </div>
                       )}
                       {q.resolution_summary && (
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted" data-testid={`round-resolution-${q.question_id}`}>
-                          {q.resolution_summary}
+                        <p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-muted" data-testid={`round-resolution-${q.question_id}`}>
+                          <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${q.status === "resolved" ? "bg-teal" : q.status === "needs_further_clarification" ? "bg-brick" : "bg-line-strong"}`} aria-hidden="true" />
+                          <span>{q.resolution_summary}</span>
                         </p>
                       )}
                     </li>
@@ -288,4 +331,3 @@ export function SharePanel({ projectId, questions, selectedIds, rounds, tokens, 
     </div>
   );
 }
-

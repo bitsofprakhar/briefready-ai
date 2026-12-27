@@ -1,7 +1,7 @@
-import { Check, CircleDashed } from "lucide-react";
-import { motion } from "framer-motion";
+import { Check } from "lucide-react";
 import type { StageReport } from "../types/analysis";
 import { PIPELINE_STAGE_LIST } from "../hooks/useProject";
+import { Spinner } from "./ui";
 
 interface Props {
   completed: StageReport[];
@@ -18,7 +18,7 @@ export function AnalyzingPanel({ completed, title, subtitle, footer }: Props) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="paper-card overflow-hidden">
+      <div className="paper-card animate-fade-up overflow-hidden" role="status" aria-live="polite" data-testid="analysis-progress">
         <div className="border-b border-line px-6 py-5">
           <div className="mb-2 flex items-center gap-2 text-[11.5px] font-medium uppercase tracking-[0.14em] text-ink-muted">
             <span className="relative flex h-2 w-2">
@@ -45,11 +45,11 @@ export function AnalyzingPanel({ completed, title, subtitle, footer }: Props) {
                 )}
                 <span className="relative z-10 mt-0.5 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full border bg-paper-raised">
                   {isDone ? (
-                    <motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex h-[23px] w-[23px] items-center justify-center rounded-full bg-teal text-paper">
+                    <span className="flex h-[23px] w-[23px] items-center justify-center rounded-full bg-teal text-paper">
                       <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-                    </motion.span>
+                    </span>
                   ) : isActive ? (
-                    <CircleDashed className="h-[18px] w-[18px] animate-spin text-teal [animation-duration:2.4s]" aria-hidden="true" />
+                    <Spinner className="h-[18px] w-[18px] text-teal" />
                   ) : (
                     <span className="h-1.5 w-1.5 rounded-full bg-line-strong" aria-hidden="true" />
                   )}
@@ -60,9 +60,7 @@ export function AnalyzingPanel({ completed, title, subtitle, footer }: Props) {
                     {isDone && report && <span className="text-[11px] tabular-nums text-ink-muted">{(report.duration_ms / 1000).toFixed(1)}s</span>}
                   </div>
                   {isDone && report?.detail && (
-                    <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">
-                      {report.detail}
-                    </motion.p>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">{report.detail}</p>
                   )}
                   {isActive && s.stage === "ai_extraction" && (
                     <p className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">
@@ -82,7 +80,7 @@ export function AnalyzingPanel({ completed, title, subtitle, footer }: Props) {
         )}
 
         {footer && <div className="border-t border-line px-6 py-4">{footer}</div>}
-      </motion.div>
+      </div>
     </div>
   );
 }

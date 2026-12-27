@@ -1,13 +1,13 @@
-import { ArrowRight, Copy, Check, MessageCircleQuestion, ShieldAlert, ListChecks, CircleDot, Info, TriangleAlert } from "lucide-react";
+import { ArrowRight, Copy, Check, MessageCircleQuestion, ShieldAlert, ListChecks, CircleDot, Info, TriangleAlert, ChevronDown } from "lucide-react";
 import type { ClarificationQuestion } from "../types/analysis";
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
 import type { AnalysisResponseV3, Contradiction, EvidenceSpanV3, MissingDecision, ProjectQuestion, RequirementV3 } from "../types/analysis";
 import { useCopy } from "../hooks/useCopy";
 import { CATEGORY_LABEL, QUESTION_KIND_LABEL, formatBudget, formatQuestionsForCopy, formatTimeline } from "../utils/format";
 import { EvidenceViewer, type HighlightKind } from "./EvidenceViewer";
 import { PriorityChip } from "./PriorityChip";
 import { RequirementCard } from "./RequirementCard";
+import { EmptyState, Pill, SectionHeader } from "./ui";
 
 interface Props {
   result: AnalysisResponseV3;
@@ -69,20 +69,19 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
   return (
     <div className="mx-auto max-w-page px-4 pb-24 pt-6 sm:px-6 lg:px-10">
       {/* Project header */}
-      <motion.section
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25 }}
-        className="mb-6"
-      >
+      <section className="mb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
-            <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-muted">
+            <div className="mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-ink-muted">
               <span className="eyebrow !tracking-[0.14em]">Analysis workspace</span>
               <span aria-hidden="true">·</span>
               <span>{result.project.template_name || result.project.project_type_label}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono text-[11px]">{result.request_id}</span>
+              {result.request_id && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-[11px]">{result.request_id}</span>
+                </>
+              )}
             </div>
             <h1 className="font-display text-[30px] font-medium leading-tight tracking-tight text-ink sm:text-[36px]">
               {result.project.title}
@@ -93,7 +92,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-ghost" onClick={onNewRequest}>
-              Analyse another
+              New request
             </button>
             <button type="button" className="btn-primary" onClick={onOpenBrief}>
               Open brief editor
@@ -103,7 +102,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
         </div>
 
         {/* Facts band — plain language, no numeric status cards */}
-        <dl className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
           <Fact label="Budget" value={formatBudget(result)} sub={result.budget.source_quote} tone={result.budget.mentioned ? "normal" : "missing"} />
           <Fact label="Timeline" value={formatTimeline(result)} sub={result.timeline.source_quote} tone={result.timeline.mentioned ? "normal" : "missing"} />
           <Fact
@@ -119,7 +118,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
             tone={blockerCount > 0 ? "alert" : "normal"}
           />
         </dl>
-      </motion.section>
+      </section>
 
       {/* Warnings */}
       {(errorWarnings.length > 0 || otherWarnings.length > 0) && (
@@ -185,15 +184,15 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
         {/* Right: three separate classification sections */}
         <div className="space-y-6 lg:col-span-7">
-          {/* Contradictions band (only when relevant) */}
+          {/* Contradictions band (only when relevant) — the most urgent finding, shown first */}
           {contradictions.length > 0 && (
             <section aria-labelledby="sec-contradictions" className="rounded-xl2 border border-brick-line bg-brick-soft/60 p-4 sm:p-5">
-              <div className="mb-3 flex items-center gap-2">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
                 <ShieldAlert className="h-[18px] w-[18px] text-brick" aria-hidden="true" />
                 <h2 id="sec-contradictions" className="font-display text-[19px] text-ink">
                   Contradictions in the request
                 </h2>
-                <span className="ml-auto text-[11.5px] text-brick">{contradictions.length} found</span>
+                <span className="ml-auto text-[11.5px] font-medium text-brick">{contradictions.length} found</span>
               </div>
               <div className="space-y-3">
                 {contradictions.map((c) => {
@@ -204,13 +203,8 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                       id={`con-${c.id}`}
                       className={`rounded-xl border bg-paper-raised transition ${activeId === c.id ? "border-brick shadow-lift" : "border-brick-line/70"}`}
                     >
-                      <button
-                        type="button"
-                        className="flex w-full items-start gap-3 px-4 py-3 text-left"
-                        onClick={() => selectContradiction(c)}
-                        aria-pressed={activeId === c.id}
-                      >
-                        <PriorityChip priority={c.severity} />
+                      <button type="button" className="flex w-full items-start gap-3 px-4 py-3 text-left" onClick={() => selectContradiction(c)} aria-pressed={activeId === c.id}>
+                        <PriorityChip priority={c.severity} className="mt-0.5" />
                         <span className="min-w-0 flex-1">
                           <span className="block text-[14px] font-semibold text-ink">{c.title}</span>
                           <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-soft">{c.description}</span>
@@ -220,13 +214,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                         </span>
                       </button>
                       <div className="grid gap-2 px-4 pb-3 sm:grid-cols-2">
-                        <QuoteBox label={c.source_a_label ? `Statement A · ${c.source_a_label}` : "Statement A"} text={c.quote_a} tone="brick" active={activeId === c.id} />
-                        <QuoteBox label={c.source_b_label ? `Statement B · ${c.source_b_label}` : "Statement B"} text={c.quote_b} tone="brick" active={activeId === c.id} />
+                        <QuoteBox label={c.source_a_label ? `Statement A · ${c.source_a_label}` : "Statement A"} text={c.quote_a} active={activeId === c.id} />
+                        <QuoteBox label={c.source_b_label ? `Statement B · ${c.source_b_label}` : "Statement B"} text={c.quote_b} active={activeId === c.id} />
                       </div>
                       {open && (
                         <p className="border-t border-brick-line/60 px-4 py-2.5 text-[12px] leading-relaxed text-ink-soft">
-                          Both statements were located in the original request. Until the client chooses one, any requirement built on either
-                          statement stays out of confirmed scope. The Decision Centre below contains a specific question for this conflict.
+                          Both statements were located in the source text. Until the client chooses one, any requirement built on either
+                          statement stays out of confirmed scope. The Decision centre below contains a specific question for this conflict.
                         </p>
                       )}
                     </article>
@@ -238,19 +232,16 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
           {/* 1. Confirmed scope */}
           <section aria-labelledby="sec-confirmed">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 id="sec-confirmed" className="font-display text-[21px] text-ink">
-                Confirmed scope
-              </h2>
-              <span className="text-[12px] text-ink-muted">
-                {confirmed.length} requirement{confirmed.length === 1 ? "" : "s"} · explicitly stated and verified
-              </span>
-            </div>
+            <SectionHeader
+              id="sec-confirmed"
+              title="Confirmed scope"
+              meta={`${confirmed.length} requirement${confirmed.length === 1 ? "" : "s"} · explicitly stated and verified`}
+            />
             {confirmed.length === 0 ? (
-              <EmptyNote
-                title="Nothing can be confirmed yet"
-                body="The request is either too vague or its statements conflict. Everything below needs a decision from the client before it becomes agreed scope."
-              />
+              <EmptyState title="Nothing can be confirmed yet">
+                The request is either too vague or its statements conflict. Everything below needs a decision from the client before it becomes
+                agreed scope.
+              </EmptyState>
             ) : (
               <div className="space-y-2.5">
                 {confirmed.map((r, i) => (
@@ -274,16 +265,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
           {/* 2. Needs clarification */}
           <section aria-labelledby="sec-unclear">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 id="sec-unclear" className="font-display text-[21px] text-ink">
-                Needs clarification
-              </h2>
-              <span className="text-[12px] text-ink-muted">
-                {unclear.length} item{unclear.length === 1 ? "" : "s"} · not agreed scope until resolved
-              </span>
-            </div>
+            <SectionHeader
+              id="sec-unclear"
+              title="Needs clarification"
+              meta={`${unclear.length} item${unclear.length === 1 ? "" : "s"} · not agreed scope until resolved`}
+            />
             {unclear.length === 0 ? (
-              <EmptyNote title="No unclear items" body="Every requirement the AI proposed passed the evidence and interpretation checks." />
+              <EmptyState title="No unclear items">Every requirement the AI proposed passed the evidence, interpretation and clarity checks.</EmptyState>
             ) : (
               <div className="space-y-2.5">
                 {unclear.map((r, i) => (
@@ -307,16 +295,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
           {/* 3. Missing decisions */}
           <section aria-labelledby="sec-missing">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 id="sec-missing" className="font-display text-[21px] text-ink">
-                Missing decisions
-              </h2>
-              <span className="text-[12px] text-ink-muted">
-                {missing.length} decision{missing.length === 1 ? "" : "s"} the {result.project.template_name || "project"} brief still needs
-              </span>
-            </div>
+            <SectionHeader
+              id="sec-missing"
+              title="Missing decisions"
+              meta={`${missing.length} decision${missing.length === 1 ? "" : "s"} the ${result.project.template_name || "project"} brief still needs`}
+            />
             {missing.length === 0 ? (
-              <EmptyNote title="No standard decisions are missing" body="The request covers every decision the template expects for this project type." />
+              <EmptyState title="No standard decisions are missing">The request covers every decision the template expects for this project type.</EmptyState>
             ) : (
               <div className="space-y-2.5">
                 {missing.map((m) => {
@@ -327,20 +312,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                       id={`missing-${m.id}`}
                       className={`rounded-xl border bg-paper-raised transition ${active ? "border-amber shadow-lift" : "border-line hover:border-line-strong"}`}
                     >
-                      <button
-                        type="button"
-                        className="flex w-full items-start gap-3 px-4 py-3 text-left"
-                        onClick={() => selectMissing(m)}
-                        aria-pressed={active}
-                      >
+                      <button type="button" className="flex w-full items-start gap-3 px-4 py-3 text-left" onClick={() => selectMissing(m)} aria-pressed={active}>
                         <PriorityChip priority={m.priority} className="mt-0.5" />
                         <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                             <span className="font-mono text-[11px] text-ink-faint">{m.id}</span>
                             <span className="text-[14.5px] font-semibold text-ink">{m.title}</span>
-                            <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
-                              {CATEGORY_LABEL[m.category] ?? m.category}
-                            </span>
+                            <Pill tone="neutral">{CATEGORY_LABEL[m.category] ?? m.category}</Pill>
                           </span>
                           <span className="mt-1 block text-[13.5px] leading-relaxed text-ink-soft">{m.description}</span>
                           <span className="mt-1.5 block text-[12.5px] leading-relaxed text-ink-muted">
@@ -406,7 +384,7 @@ function Fact({ label, value, sub, tone }: { label: string; value: string; sub?:
     alert: "text-brick",
   }[tone];
   return (
-    <div className="bg-paper-raised px-4 py-3.5">
+    <div className="min-w-0 bg-paper-raised px-4 py-3">
       <dt className="eyebrow">{label}</dt>
       <dd className={`mt-1 text-[15px] font-medium leading-snug ${toneCls}`}>{value}</dd>
       {sub && <dd className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-ink-muted">“{sub.length > 110 ? sub.slice(0, 107) + "…" : sub}”</dd>}
@@ -414,20 +392,11 @@ function Fact({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-function QuoteBox({ label, text, tone, active }: { label: string; text: string; tone: "brick"; active: boolean }) {
+function QuoteBox({ label, text, active }: { label: string; text: string; active: boolean }) {
   return (
     <div className={`rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed ${active ? "border-brick/60 bg-brick-soft/70 text-ink" : "border-line bg-paper text-ink-soft"}`}>
       <div className="eyebrow mb-0.5 !text-[10px]">{label}</div>
-      <span className={tone === "brick" ? "text-ink" : ""}>“{text}”</span>
-    </div>
-  );
-}
-
-function EmptyNote({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-5">
-      <p className="text-[14px] font-medium text-ink">{title}</p>
-      <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-ink-muted">{body}</p>
+      <span className="text-ink">“{text}”</span>
     </div>
   );
 }
@@ -452,15 +421,19 @@ const QUESTION_STATUS_LABEL: Record<string, string> = {
   withdrawn: "Withdrawn",
 };
 
-const QUESTION_STATUS_TONE: Record<string, string> = {
-  pending: "bg-paper-sunk text-ink-muted",
-  shared: "bg-slateblue-soft text-slateblue",
-  answered: "bg-amber-soft text-amber",
-  under_review: "bg-amber-soft text-amber",
-  resolved: "bg-teal-soft text-teal-deep",
-  needs_further_clarification: "bg-brick-soft text-brick",
-  withdrawn: "bg-paper-sunk text-ink-faint",
+const QUESTION_STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" | "neutral"> = {
+  pending: "neutral",
+  shared: "slate",
+  answered: "amber",
+  under_review: "amber",
+  resolved: "teal",
+  needs_further_clarification: "brick",
+  withdrawn: "neutral",
 };
+
+const PRIORITY_ORDER: Array<"blocker" | "high" | "medium"> = ["blocker", "high", "medium"];
+const PRIORITY_GROUP_LABEL: Record<string, string> = { blocker: "Blockers — must be answered first", high: "High priority", medium: "Medium priority" };
+const PRIORITY_GROUP_TONE: Record<string, string> = { blocker: "text-brick", high: "text-amber", medium: "text-ink-muted" };
 
 const DecisionCentre = (() => {
   return function DecisionCentreInner({ result, onSelect, highlightMissing, projectQuestions, selectedQuestionIds, onToggleQuestion, sharePanel }: DecisionProps) {
@@ -477,6 +450,14 @@ const DecisionCentre = (() => {
       }),
       [questions],
     );
+    const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+    const toggleGroup = (p: string) =>
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (next.has(p)) next.delete(p);
+        else next.add(p);
+        return next;
+      });
 
     const copyQuestions = () => {
       void copy(formatQuestionsForCopy(questions, result.project.title));
@@ -491,12 +472,25 @@ const DecisionCentre = (() => {
       }
       return "";
     };
+    const isSelected = (q: ClarificationQuestion) => {
+      const id = questionKeyFor(q);
+      return Boolean(id && selectedQuestionIds?.has(id));
+    };
+    const selectAllIn = (p: "blocker" | "high" | "medium", next: boolean) => {
+      if (!onToggleQuestion) return;
+      for (const q of grouped[p]) {
+        const id = questionKeyFor(q);
+        if (!id) continue;
+        const currently = selectedQuestionIds?.has(id) ?? false;
+        if (currently !== next) onToggleQuestion(id);
+      }
+    };
 
     return (
       <section id="decision-centre" className="mt-10 scroll-mt-20" aria-labelledby="sec-decisions">
         <div className="paper-card overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
-            <div>
+            <div className="min-w-0">
               <div className="eyebrow mb-1">Decision centre</div>
               <h2 id="sec-decisions" className="font-display text-[24px] leading-tight text-ink">
                 Questions to ask before you quote
@@ -508,12 +502,12 @@ const DecisionCentre = (() => {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <div className="hidden items-center gap-3 text-[11.5px] text-ink-muted sm:flex">
-                {grouped.blocker.length > 0 && <span className="text-brick">{grouped.blocker.length} blocker</span>}
+              <div className="hidden items-center gap-2 text-[11.5px] text-ink-muted sm:flex">
+                {grouped.blocker.length > 0 && <span className="font-medium text-brick">{grouped.blocker.length} blocker</span>}
                 {grouped.high.length > 0 && <span className="text-amber">{grouped.high.length} high</span>}
                 {grouped.medium.length > 0 && <span>{grouped.medium.length} medium</span>}
               </div>
-              <button type="button" className="btn-ghost" onClick={copyQuestions} disabled={questions.length === 0} data-testid="copy-questions">
+              <button type="button" className="btn-ghost btn-sm" onClick={copyQuestions} disabled={questions.length === 0} data-testid="copy-questions">
                 {copied ? <Check className="h-4 w-4 text-teal" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
                 {copied ? "Copied questions" : "Copy questions"}
               </button>
@@ -539,74 +533,103 @@ const DecisionCentre = (() => {
             </div>
           ) : (
             <ol className="divide-y divide-line">
-              {questions.map((q, idx) => {
-                const linkedReqs = q.related_requirement_ids.map(reqById).filter(Boolean) as RequirementV3[];
-                const isLinkedMissing = highlightMissing && (q.related_decision_id === highlightMissing || q.id === highlightMissing);
-                return (
-                  <li key={q.id} className={`px-5 py-4 sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : ""}`} data-testid={`question-${q.id}`}>
-                    <div className="flex items-start gap-3">
-                      {selectable ? (
-                        <input
-                          type="checkbox"
-                          className="mt-1.5 h-4 w-4 shrink-0 accent-teal"
-                          aria-label={`Select question ${idx + 1} for the client`}
-                          checked={selectedQuestionIds!.has(questionKeyFor(q))}
-                          disabled={!questionKeyFor(q)}
-                          onChange={() => {
-                            const id = questionKeyFor(q);
-                            if (id) onToggleQuestion!(id);
-                          }}
-                          data-testid={`select-question-${q.id}`}
-                        />
-                      ) : (
-                        <span className="mt-0.5 w-6 shrink-0 font-mono text-[12px] text-ink-faint">{String(idx + 1).padStart(2, "0")}</span>
+              {PRIORITY_ORDER.flatMap((priority) => {
+                const items = grouped[priority];
+                if (items.length === 0) return [];
+                const isCollapsed = collapsed.has(priority);
+                const allSelected = items.length > 0 && items.every(isSelected);
+                return [
+                  <li key={`group-${priority}`} role="presentation" className="bg-paper px-5 py-2 sm:px-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(priority)}
+                        aria-expanded={!isCollapsed}
+                        className="-my-1 flex min-h-[28px] items-center gap-1.5 py-1 text-[11px] font-semibold uppercase tracking-[0.1em]"
+                      >
+                        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${isCollapsed ? "-rotate-90" : ""} ${PRIORITY_GROUP_TONE[priority]}`} aria-hidden="true" />
+                        <span className={PRIORITY_GROUP_TONE[priority]}>{PRIORITY_GROUP_LABEL[priority]}</span>
+                        <span className="font-mono text-[11px] font-normal text-ink-faint">{items.length}</span>
+                      </button>
+                      {selectable && (
+                        <button type="button" className="btn-quiet" onClick={() => selectAllIn(priority, !allSelected)}>
+                          {allSelected ? "Clear" : "Select all"}
+                        </button>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="mb-1 flex flex-wrap items-center gap-2">
-                          <PriorityChip priority={q.priority} />
-                          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-muted">{QUESTION_KIND_LABEL[q.kind]}</span>
-                          {(() => {
-                            const pq = statusByKey.get(questionKeyFor(q));
-                            if (!pq) return null;
-                            return (
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${QUESTION_STATUS_TONE[pq.status] ?? "bg-paper-sunk text-ink-muted"}`}
-                                data-testid={`question-status-${q.id}`}
-                              >
-                                {QUESTION_STATUS_LABEL[pq.status] ?? pq.status}
-                                {pq.round_number ? ` · Round ${pq.round_number}` : ""}
-                              </span>
-                            );
-                          })()}
-                        </div>
-                        <p className="text-[15px] font-medium leading-snug text-ink">{q.question}</p>
-                        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">
-                          <span className="font-medium text-ink-soft">Why it matters: </span>
-                          {q.why_it_matters}
-                        </p>
-                        {(linkedReqs.length > 0 || q.source_quotes.length > 0) && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            {linkedReqs.map((r) => (
-                              <button
-                                key={r.id}
-                                type="button"
-                                className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11.5px] font-medium text-ink-soft transition hover:border-teal hover:text-teal-deep"
-                                onClick={() => onSelect(r, r.final_classification === "confirmed" ? "confirmed" : "unclear")}
-                              >
-                                {r.id} · {r.title}
-                              </button>
-                            ))}
-                            {q.source_quotes.slice(0, 1).map((sq, i) => (
-                              <span key={i} className="max-w-full truncate rounded-md bg-paper-sunk px-2 py-0.5 text-[11.5px] italic text-ink-muted" title={sq}>
-                                “{sq.length > 90 ? sq.slice(0, 87) + "…" : sq}”
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
                     </div>
-                  </li>
-                );
+                  </li>,
+                  ...items.map((q) => {
+                    const idx = questions.indexOf(q);
+                    const linkedReqs = q.related_requirement_ids.map(reqById).filter(Boolean) as RequirementV3[];
+                    const isLinkedMissing = highlightMissing && (q.related_decision_id === highlightMissing || q.id === highlightMissing);
+                    const key = questionKeyFor(q);
+                    const pq = statusByKey.get(key);
+                    const selected = isSelected(q);
+                    return (
+                      <li
+                        key={q.id}
+                        className={`px-5 py-4 transition sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : selected ? "bg-teal-soft/25" : ""} ${isCollapsed ? "hidden" : ""}`}
+                        data-testid={`question-${q.id}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {selectable ? (
+                            <label className="-m-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition hover:bg-teal-soft/50">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 cursor-pointer accent-teal"
+                                aria-label={`Select question ${idx + 1} for the client`}
+                                checked={selectedQuestionIds!.has(key)}
+                                disabled={!key}
+                                onChange={() => {
+                                  if (key) onToggleQuestion!(key);
+                                }}
+                                data-testid={`select-question-${q.id}`}
+                              />
+                            </label>
+                          ) : (
+                            <span className="mt-0.5 w-6 shrink-0 font-mono text-[12px] text-ink-faint">{String(idx + 1).padStart(2, "0")}</span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-1 flex flex-wrap items-center gap-2">
+                              <PriorityChip priority={q.priority} />
+                              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-muted">{QUESTION_KIND_LABEL[q.kind]}</span>
+                              {pq && (
+                                <Pill tone={QUESTION_STATUS_TONE[pq.status] ?? "neutral"} data-testid={`question-status-${q.id}`}>
+                                  {QUESTION_STATUS_LABEL[pq.status] ?? pq.status}
+                                  {pq.round_number ? ` · Round ${pq.round_number}` : ""}
+                                </Pill>
+                              )}
+                            </div>
+                            <p className="text-[15px] font-medium leading-snug text-ink">{q.question}</p>
+                            <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">
+                              <span className="font-medium text-ink-soft">Why it matters: </span>
+                              {q.why_it_matters}
+                            </p>
+                            {(linkedReqs.length > 0 || q.source_quotes.length > 0) && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {linkedReqs.map((r) => (
+                                  <button
+                                    key={r.id}
+                                    type="button"
+                                    className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11.5px] font-medium text-ink-soft transition hover:border-teal hover:text-teal-deep"
+                                    onClick={() => onSelect(r, r.final_classification === "confirmed" ? "confirmed" : "unclear")}
+                                  >
+                                    {r.id} · {r.title}
+                                  </button>
+                                ))}
+                                {q.source_quotes.slice(0, 1).map((sq, i) => (
+                                  <span key={i} className="max-w-full truncate rounded-md bg-paper-sunk px-2 py-0.5 text-[11.5px] italic text-ink-muted" title={sq}>
+                                    “{sq.length > 90 ? sq.slice(0, 87) + "…" : sq}”
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  }),
+                ];
               })}
             </ol>
           )}
