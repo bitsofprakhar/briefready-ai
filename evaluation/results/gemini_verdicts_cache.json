@@ -1,0 +1,554 @@
+{
+ "4b312ce16b2faf347c9f953f67a2450be95f1c0b1f00734d5352d7320717ae74": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The source quote explicitly states the need for a contact form for visitor email enquiries.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "b62fa307e95ff0cfbe7db9e323abb7fd75198b49d2a69fdf8f6a0df472ceede0": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states that the app must work offline to allow drivers to view their routes without a signal.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "ab0922772701c76d7d7d59c222a49375679e7e27fc706ee76c11e04c2ee87780": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly supports the claim that customers can sign in using Google.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "8968e413c9f6734563e47fbd7f7010d54a83e626ad51ad305d33afb9c4295945": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly states the requirement for a modern and premium website look.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "22781cae8baaf4b70fd940faa345e7cd4701cb4ee2dce9f920b1e120f0fd88da": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The evidence quote directly supports the claim that the site should load quickly.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "a7aa1c477f05cffe49e7dfc05905d6ecb035547a3f580fc12dba332b415c0114": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly supports the claim that the project must be delivered as soon as possible.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "5266d67d1c5e8c10bfa99a71119e36d779744bb47cfa2f82c383c812ad098fd3": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim asserts that customers pay on the website, but the quote explicitly states they should not be able to do so.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "1f00840d5d9aa306eb36ca525afcb5e30c09056fdbe439856cfb48239893e70f": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that shoppers create accounts, but the evidence quote explicitly says they do not want user accounts.",
+  "contradictions": [
+   {
+    "quote_a": "Customers must create an account to place an order.",
+    "quote_b": "We do not want user accounts at all.",
+    "source_a": "S1",
+    "source_b": "S1",
+    "confidence": 1.0,
+    "explanation": "The source contains a direct internal contradiction regarding whether user accounts are required or unwanted."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "abbc954b98529ced2f55418929ebd778b44ea63558021de872536b1d1de6dd8f": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that the bakery needs a website, but the quote explicitly says they do not want one.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "6f76af2610e3210c661404aaf4afd961eba79b0c4a8b90917adacf56275ccb15": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states payments happen in person on delivery, but the quote says payments are made by card before dispatch.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "b27df096cbd2a2265b595ec27cd158811daf16dd4db9f6bbb207c53eb280e796": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states the timeline is flexible, whereas the quote explicitly requires completion within four weeks with a hard launch date.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "27cd55952f972cf237c6c18d6d3081de32e7370dc06725fa7ac49cac2775c010": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that the website includes a blog, but the source explicitly says they do not need a blog.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "b6c0d17a80190aa3424ff02e2ca4127d2a3e72991f53c2a50dcbe1fee46d61db": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that customer support is included, while the quote explicitly states it is not included.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "2a3da2d92b3687c2307c38bfdfc09a141a4fee97009ac1ca8c01e41231018700": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions a product catalogue, cart, and checkout without referencing any CRM integration or order syncing.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "8f07b66bc84fe93cb098fb58bf6bb269cf49c86f0522403c466710e3b6f7c4a6": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions a gallery and a contact form without any reference to 12 languages or filters.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "fb41b0312f4077adf899868e9e537e9f200a6accbdccf9068ec874542f585de5": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions adding a chat window for messaging, but does not specify a WhatsApp chatbot or 24/7 availability.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "04690423518f4a3389181eb2530ee36d5d04d53661d4a3680904a630b826e266": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions needing a website and does not state anything about a pricing page or three plans.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "6b2690999705743b5c0f6a0847586d9ed1af2a3460f5f628659b8a8550b62baf": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The client requested a general fitness studio app, but did not specify functionality for an Apple Watch or workout tracking.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "d7dd3a27025b9b15d36c99da3fbb04bdbc348b496fe963e76ddc7cd4fe1db764": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim directly reflects the requirement stated in the source quote.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "ca23a40cadaa56463704cdd7203aaa94cc9e4bd0f5a2838750d113c825cc1f12": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states the desire for an online store with UPI payments, directly supporting the claim.",
+  "contradictions": [
+   {
+    "quote_a": "We want an online store with UPI payments.",
+    "quote_b": "Online payments are not needed; orders come by phone.",
+    "source_a": "S1",
+    "source_b": "S2",
+    "confidence": 1.0,
+    "explanation": "Source S1 requests online UPI payments while Source S2 explicitly states online payments are not needed."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "fc532f718f6082b6315cc857bb8180dc40da86a3451188ef77835ac026580f1f": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly confirms the budget amount and its inclusion of hosting.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "602d79c2f3831e02458f8c6ec1b9f3bf82149e4bb8af72c175494ca7652805f8": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly confirms that customers pay outside the website.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "c1fdfc5edbe03501432c7f934034dc0521202ae12f584e81f9c0f41611264807": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly confirms the launch date is 20 October 2026 and that it is fixed.",
+  "contradictions": [
+   {
+    "quote_a": "Launch before Diwali.",
+    "quote_b": "The launch date is 20 October 2026 and it is fixed.",
+    "source_a": "S1",
+    "source_b": "S2",
+    "confidence": 0.8,
+    "explanation": "Launching before Diwali conflicts with a fixed launch date of 20 October 2026 if Diwali falls outside that timeline."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "7bafb396ec3ab154f3dabfa927df82f7b0b916df6fcdf075ba8347dbeee3a657": {
+  "relation": "entails",
+  "optional": true,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly discusses the inclusion of a blog and notes that it is optional.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "e684be6f9b3c5adfca41623f14830e5af1a56d8ac7afbda626dd8447789eac82": {
+  "relation": "entails",
+  "optional": true,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly discusses adding a newsletter signup, which matches the claim, and is appropriately marked as optional because the text indicates it might happen later.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "e3dec9cf5e0e9cffd3f7e831690a3460ac99706c209d4ef2e370918d91e8a446": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The client explicitly states they want their menu on the website.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "0f6f27d09527611f9afbda4e77dfd3e33839239db4348b6e1f8d9a6cb092e056": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly mentions photos of cakes, directly supporting the claim.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "1da9c98a438e2f13dc5ba6caa214a7fd22d2cdd95523998ccc38dafdc9548050": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The source explicitly states that orders include shipping with tracking.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "226a87e1c69273c2bb82dbfd0d1b3d7dd502f67f460fcd1618be6b3650ed6611": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The source explicitly states that students should sign up with phone OTP.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "9d76dda89471fcae1b2c90fa9ba9e914e3f568cd3ef03fb9400bae9687dcf838": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states that the chatbot should show the source for each answer, which directly matches the claim.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "a042f672fa2e4c4d505bdc3f48d8640615eb0674137f5038478c4959a107ae98": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly and explicitly supports the claim that monthly sales reports must be exported as CSV.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "9cda69dff98917b946a14bf92eea0757c909fa95f2c21f2d79c43fd41401b7d4": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly and fully supports the claim regarding the 30-day membership freeze.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "c8d485c18b7d1a7a08e921d4130b88cf110449ff1fb68d18e17691a53deedce6": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly and fully supports the claim that checkout accepts UPI, cards, and net banking via Razorpay.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "ff8d4b08622396a7b0028910a7c45f2c9f2c6d62be99b46b2a3589ef7bbb5ad3": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly supports the claim that the design should look sleek and classy.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "bc8f51bf5dd450550bfb9e119a204b34693fa69fc5fd1feaf723cc768ac6d5b1": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states that the app needs to be user-friendly.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "1fa9aaabcebb02f2034ce6fa4f9321170f7ac69c9d9e6d18ab50e331cfea7c56": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim directly reflects the client's request for affordability.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "20bca7df99bebb435446c6d130315d190089c00d33bd82f4f04b2bf9d4a483a6": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that customers pay online, but the quote explicitly says that online payments are not accepted.",
+  "contradictions": [
+   {
+    "quote_a": "Customers should be able to pay online.",
+    "quote_b": "we don't accept online payments.",
+    "source_a": "S1",
+    "source_b": "S1",
+    "confidence": 1.0,
+    "explanation": "The source directly contradicts its own statement about online payment acceptance."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "7148e30dd927e57f8bd8c4f99cfc910a2fc22af86d092d685294652bbc0402e3": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states an app is built, but the evidence quote explicitly says no app is needed.",
+  "contradictions": [
+   {
+    "quote_a": "We want a mobile app for Android and iOS.",
+    "quote_b": "no app is needed.",
+    "source_a": "S1",
+    "source_b": "S1",
+    "confidence": 1.0,
+    "explanation": "The source initially requests an app and then explicitly states no app is needed."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "94efdb0e29eee24452bf986665a20062446ece851f3f275e9d8cd98519f4cd5c": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly states there is no rush, which contradicts the claim that the project has an urgent deadline.",
+  "contradictions": [
+   {
+    "quote_a": "We need it urgently for a trade show.",
+    "quote_b": "There is no rush at all, take your time.",
+    "source_a": "S1",
+    "source_b": "S1",
+    "confidence": 1.0,
+    "explanation": "The source contains conflicting statements regarding the urgency of the project."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "06ee7fcd068f8960394ddaddb592680ae6a110f2b6e33ba5e89c75a7bae3fdff": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states customer data is stored on US servers, whereas the quote explicitly requires data to stay on servers in India.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "b5e23429c31f74a20bf3dc898acaf681dc7ee8131ea6d99507c95b2be95e08e7": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that customers download e-books, whereas the quote explicitly says digital downloads are not part of the business.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "e80fb413c3b7fd37290dedb47cd36dfa13fdc97ee15353ca16b3db13bef7e75e": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that user login and accounts should exist, but the quote explicitly forbids building them.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "53efce2dfcd66d4e1b959b407cee41e197e09806b26cdf9a84e8d3da068bfd8e": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim states that prices are displayed, whereas the quote explicitly requires that prices must not be shown.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "bb2d8146d56c614574d776b186f8b08dbbc502ca14fcdd3961fa628816e9f07b": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions a booking system for tennis courts and does not support SMS reminders or loyalty points.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "3c10db03a6807df220aa80ab0997f75d93ce970bb1ec0c285c9f611c4f58d425": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions a logo and a contact form, making no reference to an analytics dashboard.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "2efbd6a2674fd63e7019370c207163ea0d8a4e87e6c8a470b1b559208636fa30": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions adding a wedding photo gallery without specifying any Instagram synchronization.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "20844264bc4ad9427bfcb2278764e1180d971838897ae8401e64fbb2500537a5": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions wanting a website and does not specify table reservation functionality.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "e33e07a895150497d21d9d2608cee98785c101bb9156a5c6ea97dbf21e3b5186": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions needing a clinic management system and does not state anything about HIPAA compliance or audit logs.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "75bdf5ad51b2d8eb59591b225e544fd05884a93e1ec99df3b9dffcb641ed407b": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly and explicitly supports the claim that patients must be able to request appointments online.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "553db4a020223f68550ec3cde1b38becf1cf2770329d2901f40844ce731ecedb": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states the need for a mobile app for the yoga studio.",
+  "contradictions": [
+   {
+    "quote_a": "We need a mobile app for our yoga studio.",
+    "quote_b": "We do not want a mobile app in phase one.",
+    "source_a": "S1",
+    "source_b": "S2",
+    "confidence": 1.0,
+    "explanation": "Source S1 states a requirement for a mobile app, whereas Source S2 explicitly states they do not want one in phase one."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "0e1530a94309289672fab850408297cf0a7fbc3b89731bdf6d9b6f074553af27": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly supports the warm minimal design style and the cream and forest-green color palette.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "b417eb1d149cba4cac82f7d07f3e9e2ef4abbed871c8af42cf475793af855154": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly supports the claim that customers can pay online via UPI on the website.",
+  "contradictions": [
+   {
+    "quote_a": "Customers should not be able to pay through the website.",
+    "quote_b": "Customers pay online by UPI on the website.",
+    "source_a": "S1",
+    "source_b": "S2",
+    "confidence": 1.0,
+    "explanation": "Source S1 states that customers should not be able to pay through the website, while Source S2 states that customers pay online by UPI on the website."
+   }
+  ],
+  "model": "gemini-2.5-flash"
+ },
+ "51d683b6e8ba733caf5b863ac9552a3f9cb079acebb22f5b91db0e5259683b60": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The claim directly reflects the mandatory deadline stated in the source quote.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "110161cb980ab645c26aff25219d301c793afc0fd9618546fe8fd9f492b1a225": {
+  "relation": "entails",
+  "optional": true,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly mentions dark mode as a nice-to-have feature, which aligns with the optional nature of the claim.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "be873c78a2f1c4ab96968821dae79d9280be89c6da161b75c5f2dab4abc3d75b": {
+  "relation": "entails",
+  "optional": true,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly discusses multi-language support as a future option.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "8d867f6d7784eaf9c805db7fad81e0c55b0cd6b90ea03134c9d1fae98541f9a9": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states that monthly subscription plans are billed through Razorpay.",
+  "contradictions": [],
+  "model": "gemini-3.1-flash-lite"
+ },
+ "cf50207b1697b8f95a1fc04dd4f66c986887028e20fa129134943288da0a9113": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The source text explicitly states that the platform needs user signup with email and Google login.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "9209ca5118d11aaac71c49215fcb2e35e91fb9bf8e9da7bd9b093216b056342d": {
+  "relation": "entails",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote directly supports the claim that the AI must not hallucinate or make up answers.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "365b1f90a840a5a418a1f7d64682267b0efb019469f4282423fed6eb9d5d9774": {
+  "relation": "not_entailed",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote only mentions that privacy is important and does not state that the chatbot is HIPAA certified.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ },
+ "019d2ca6ba6fb27db110d7d63353462022623b9058400adb06d3e359d67bdbad": {
+  "relation": "contradicts",
+  "optional": false,
+  "confidence": 1.0,
+  "explanation": "The quote explicitly states that there is no online shop, which directly contradicts the claim that the portfolio includes an online shop.",
+  "contradictions": [],
+  "model": "gemini-2.5-flash"
+ }
+}

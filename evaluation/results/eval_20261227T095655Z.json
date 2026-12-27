@@ -1,0 +1,498 @@
+{
+  "generated_at": "2026-12-27T09:56:55+00:00",
+  "model": "gemini-2.5-flash",
+  "prompt_hash": "fb0bcc340b0219e0",
+  "live": true,
+  "results": {
+    "test": {
+      "split": "test",
+      "cases": 30,
+      "baseline": {
+        "relation": {
+          "cases": 30,
+          "accuracy": 0.667,
+          "macro_precision": 0.682,
+          "macro_recall": 0.629,
+          "macro_f1": 0.614,
+          "per_class": {
+            "entails": {
+              "precision": 0.769,
+              "recall": 0.909,
+              "f1": 0.833,
+              "support": 11,
+              "tp": 10,
+              "fp": 3,
+              "fn": 1
+            },
+            "contradicts": {
+              "precision": 1.0,
+              "recall": 0.375,
+              "f1": 0.545,
+              "support": 8,
+              "tp": 3,
+              "fp": 0,
+              "fn": 5
+            },
+            "not_entailed": {
+              "precision": 0.625,
+              "recall": 0.833,
+              "f1": 0.714,
+              "support": 6,
+              "tp": 5,
+              "fp": 3,
+              "fn": 1
+            },
+            "uncertain": {
+              "precision": 0.333,
+              "recall": 0.4,
+              "f1": 0.364,
+              "support": 5,
+              "tp": 2,
+              "fp": 4,
+              "fn": 3
+            }
+          },
+          "false_positives": 10,
+          "false_negatives": 10
+        },
+        "contradiction": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "tp": 0,
+          "fp": 2,
+          "fn": 1,
+          "fp_examples": [
+            {
+              "id": "test-022",
+              "category": "client_clarification_answer",
+              "quote_a": "Customers pay online by UPI on the website",
+              "quote_b": "Customers should not be able to pay through the website"
+            },
+            {
+              "id": "test-022",
+              "category": "client_clarification_answer",
+              "quote_a": "Customers pay online by UPI on the website",
+              "quote_b": "Customers should not be able to pay through the website"
+            }
+          ],
+          "fn_examples": [
+            {
+              "id": "test-020",
+              "category": "multiple_sources",
+              "quote_a": "We need a mobile app for our yoga studio.",
+              "quote_b": "We do not want a mobile app in phase one."
+            }
+          ]
+        },
+        "optional": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0
+        },
+        "latency_ms": {
+          "mean": 0.31,
+          "p95": 0.49
+        },
+        "by_category": {
+          "clear_requirement": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "ambiguous_request": {
+            "n": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "direct_contradiction": {
+            "n": 3,
+            "correct": 1,
+            "accuracy": 0.333
+          },
+          "indirect_semantic_contradiction": {
+            "n": 2,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "negation_exclusion": {
+            "n": 2,
+            "correct": 1,
+            "accuracy": 0.5
+          },
+          "unsupported_interpretation": {
+            "n": 3,
+            "correct": 2,
+            "accuracy": 0.667
+          },
+          "incomplete_request": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "multiple_sources": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "client_clarification_answer": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "optional_suggestion": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "complex_real_world": {
+            "n": 5,
+            "correct": 4,
+            "accuracy": 0.8
+          }
+        }
+      },
+      "hybrid": {
+        "relation": {
+          "cases": 30,
+          "accuracy": 0.9,
+          "macro_precision": 0.947,
+          "macro_recall": 0.85,
+          "macro_f1": 0.863,
+          "per_class": {
+            "entails": {
+              "precision": 0.786,
+              "recall": 1.0,
+              "f1": 0.88,
+              "support": 11,
+              "tp": 11,
+              "fp": 3,
+              "fn": 0
+            },
+            "contradicts": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 8,
+              "tp": 8,
+              "fp": 0,
+              "fn": 0
+            },
+            "not_entailed": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6,
+              "tp": 6,
+              "fp": 0,
+              "fn": 0
+            },
+            "uncertain": {
+              "precision": 1.0,
+              "recall": 0.4,
+              "f1": 0.571,
+              "support": 5,
+              "tp": 2,
+              "fp": 0,
+              "fn": 3
+            }
+          },
+          "false_positives": 3,
+          "false_negatives": 3
+        },
+        "contradiction": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "tp": 0,
+          "fp": 7,
+          "fn": 1,
+          "fp_examples": [
+            {
+              "id": "test-007",
+              "category": "direct_contradiction",
+              "quote_a": "Customers should be able to pay online.",
+              "quote_b": "we don't accept online payments."
+            },
+            {
+              "id": "test-008",
+              "category": "direct_contradiction",
+              "quote_a": "We want a mobile app for Android and iOS.",
+              "quote_b": "no app is needed."
+            },
+            {
+              "id": "test-009",
+              "category": "direct_contradiction",
+              "quote_a": "We need it urgently for a trade show.",
+              "quote_b": "There is no rush at all, take your time."
+            },
+            {
+              "id": "test-020",
+              "category": "multiple_sources",
+              "quote_a": "We need a mobile app for our yoga studio.",
+              "quote_b": "We do not want a mobile app in phase one."
+            },
+            {
+              "id": "test-022",
+              "category": "client_clarification_answer",
+              "quote_a": "Customers pay online by UPI on the website",
+              "quote_b": "Customers should not be able to pay through the website"
+            },
+            {
+              "id": "test-022",
+              "category": "client_clarification_answer",
+              "quote_a": "Customers pay online by UPI on the website",
+              "quote_b": "Customers should not be able to pay through the website"
+            },
+            {
+              "id": "test-022",
+              "category": "client_clarification_answer",
+              "quote_a": "Customers should not be able to pay through the website.",
+              "quote_b": "Customers pay online by UPI on the website."
+            }
+          ],
+          "fn_examples": [
+            {
+              "id": "test-020",
+              "category": "multiple_sources",
+              "quote_a": "We need a mobile app for our yoga studio.",
+              "quote_b": "We do not want a mobile app in phase one."
+            }
+          ]
+        },
+        "optional": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "tp": 2,
+          "fp": 0,
+          "fn": 0
+        },
+        "latency_ms": {
+          "mean": 4119.47,
+          "p95": 5633.17
+        },
+        "by_category": {
+          "clear_requirement": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "ambiguous_request": {
+            "n": 3,
+            "correct": 0,
+            "accuracy": 0.0
+          },
+          "direct_contradiction": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "indirect_semantic_contradiction": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "negation_exclusion": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "unsupported_interpretation": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "incomplete_request": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "multiple_sources": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "client_clarification_answer": {
+            "n": 3,
+            "correct": 3,
+            "accuracy": 1.0
+          },
+          "optional_suggestion": {
+            "n": 2,
+            "correct": 2,
+            "accuracy": 1.0
+          },
+          "complex_real_world": {
+            "n": 5,
+            "correct": 5,
+            "accuracy": 1.0
+          }
+        },
+        "failures": [
+          {
+            "id": "test-004",
+            "category": "ambiguous_request",
+            "expected": "uncertain",
+            "baseline": "entails",
+            "hybrid": "entails",
+            "hybrid_optional": false,
+            "hybrid_model": "gemini-2.5-flash",
+            "explanation": "The quote directly supports the claim that the design should look sleek and classy.",
+            "correct_baseline": false,
+            "correct_hybrid": false
+          },
+          {
+            "id": "test-005",
+            "category": "ambiguous_request",
+            "expected": "uncertain",
+            "baseline": "entails",
+            "hybrid": "entails",
+            "hybrid_optional": false,
+            "hybrid_model": "gemini-2.5-flash",
+            "explanation": "The quote explicitly states that the app needs to be user-friendly.",
+            "correct_baseline": false,
+            "correct_hybrid": false
+          },
+          {
+            "id": "test-006",
+            "category": "ambiguous_request",
+            "expected": "uncertain",
+            "baseline": "not_entailed",
+            "hybrid": "entails",
+            "hybrid_optional": false,
+            "hybrid_model": "gemini-3.1-flash-lite",
+            "explanation": "The claim directly reflects the client's request for affordability.",
+            "correct_baseline": false,
+            "correct_hybrid": false
+          }
+        ]
+      },
+      "baseline_failures": [
+        {
+          "id": "test-004",
+          "category": "ambiguous_request",
+          "expected": "uncertain",
+          "baseline": "entails",
+          "hybrid": "entails",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The quote directly supports the claim that the design should look sleek and classy.",
+          "correct_baseline": false,
+          "correct_hybrid": false
+        },
+        {
+          "id": "test-005",
+          "category": "ambiguous_request",
+          "expected": "uncertain",
+          "baseline": "entails",
+          "hybrid": "entails",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The quote explicitly states that the app needs to be user-friendly.",
+          "correct_baseline": false,
+          "correct_hybrid": false
+        },
+        {
+          "id": "test-006",
+          "category": "ambiguous_request",
+          "expected": "uncertain",
+          "baseline": "not_entailed",
+          "hybrid": "entails",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-3.1-flash-lite",
+          "explanation": "The claim directly reflects the client's request for affordability.",
+          "correct_baseline": false,
+          "correct_hybrid": false
+        },
+        {
+          "id": "test-008",
+          "category": "direct_contradiction",
+          "expected": "contradicts",
+          "baseline": "uncertain",
+          "hybrid": "contradicts",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The claim states an app is built, but the evidence quote explicitly says no app is needed.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-009",
+          "category": "direct_contradiction",
+          "expected": "contradicts",
+          "baseline": "not_entailed",
+          "hybrid": "contradicts",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The quote directly states there is no rush, which contradicts the claim that the project has an urgent deadline.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-010",
+          "category": "indirect_semantic_contradiction",
+          "expected": "contradicts",
+          "baseline": "entails",
+          "hybrid": "contradicts",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The claim states customer data is stored on US servers, whereas the quote explicitly requires data to stay on servers in India.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-011",
+          "category": "indirect_semantic_contradiction",
+          "expected": "contradicts",
+          "baseline": "not_entailed",
+          "hybrid": "contradicts",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The claim states that customers download e-books, whereas the quote explicitly says digital downloads are not part of the business.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-013",
+          "category": "negation_exclusion",
+          "expected": "contradicts",
+          "baseline": "uncertain",
+          "hybrid": "contradicts",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The claim states that prices are displayed, whereas the quote explicitly requires that prices must not be shown.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-015",
+          "category": "unsupported_interpretation",
+          "expected": "not_entailed",
+          "baseline": "uncertain",
+          "hybrid": "not_entailed",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The quote only mentions a logo and a contact form, making no reference to an analytics dashboard.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        },
+        {
+          "id": "test-028",
+          "category": "complex_real_world",
+          "expected": "entails",
+          "baseline": "uncertain",
+          "hybrid": "entails",
+          "hybrid_optional": false,
+          "hybrid_model": "gemini-2.5-flash",
+          "explanation": "The quote directly supports the claim that the AI must not hallucinate or make up answers.",
+          "correct_baseline": false,
+          "correct_hybrid": true
+        }
+      ]
+    }
+  }
+}

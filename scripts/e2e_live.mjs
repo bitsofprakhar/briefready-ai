@@ -28,7 +28,9 @@ const page = await ctx.newPage();
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(String(e)));
 
-await page.goto(baseUrl, { waitUntil: "networkidle" });
+// Round 3: the default UI is the persistent project flow. This script verifies the Round 2
+// stateless flow (POST /api/analyze), which remains available at /?legacy=1.
+await page.goto(`${baseUrl}/?legacy=1`, { waitUntil: "networkidle" });
 
 // 1. Load a sample and analyze
 await page.getByRole("button", { name: /Bakery website/i }).click();
