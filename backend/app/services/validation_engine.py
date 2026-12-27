@@ -17,6 +17,7 @@ lexicon) and are not a full semantic theorem-prover over natural language.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 
@@ -38,9 +39,9 @@ from app.schemas.analysis import (
 )
 from app.schemas.extraction import ExtractionResult, RawRequirement
 from app.services import lexicons
-from app.services.evidence import locate_quote
-from app.services.input_processor import ProcessedInput
-from app.utils.text import content_tokens, split_sentences
+from app.services.evidence import annotate_span, locate_quote_in_sources
+from app.services.input_processor import ProcessedInput, ProcessedSource, processed_input_to_source
+from app.utils.text import content_tokens, normalize_ws, split_sentences
 
 PROJECT_TYPE_LABELS = {
     "business_website": "Business website",
@@ -72,6 +73,9 @@ class Ambiguity:
     resolved: bool = False
     requirement_ids: list[str] = field(default_factory=list)
     source: str = "rules"
+    source_id: str = ""
+    source_label: str = ""
+    source_kind: str = ""
 
 
 @dataclass
@@ -81,6 +85,8 @@ class ValidatedDeliverable:
     source_quote: str
     quote_status: QuoteStatus
     evidence: list[EvidenceSpan] = field(default_factory=list)
+    source_id: str = ""
+    source_label: str = ""
 
 
 @dataclass
@@ -98,6 +104,7 @@ class ValidatedExtraction:
     ambiguities: list[Ambiguity]
     deliverables: list[ValidatedDeliverable]
     warnings: list[ValidationWarning]
+    sources: list[ProcessedSource] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -280,7 +287,40 @@ def _is_negated(text: str) -> bool:
 
 
 def _overlaps(a: EvidenceSpan, b: EvidenceSpan) -> bool:
+    if a.source_id and b.source_id and a.source_id != b.source_id:
+        return False
     return a.start < b.end and b.start < a.end
+
+
+def _as_sources(value) -> list[ProcessedSource]:
+    if isinstance(value, ProcessedInput):
+        return [processed_input_to_source(value)]
+    if isinstance(value, ProcessedSource):
+        return [value]
+    return list(value or [])
+
+
+def _sources_by_id(sources: list[ProcessedSource]) -> dict[str, ProcessedSource]:
+    return {s.source_id: s for s in sources}
+
+
+def make_stable_key(source_id: str, title: str, quote: str) -> str:
+    raw = f"{source_id}|{normalize_ws(title).lower()}|{normalize_ws(quote).lower()}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _combined_text(sources: list[ProcessedSource]) -> str:
+    return "\n".join(s.original_text for s in sources)
+
+
+def _source_for_span(span: EvidenceSpan | None, sources: list[ProcessedSource]) -> ProcessedSource | None:
+    if span is None:
+        return None
+    if span.source_id:
+        for s in sources:
+            if s.source_id == span.source_id:
+                return s
+    return sources[0] if sources else None
 
 
 def _overlaps_any(span: EvidenceSpan, spans: list[EvidenceSpan]) -> bool:
@@ -331,12 +371,19 @@ def _warn(warnings: list[ValidationWarning], code: str, message: str, related_id
 
 # --------------------------------------------------------------------------- ambiguities
 
-def detect_ambiguities(text: str) -> list[Ambiguity]:
-    """Scan the original request for vague expressions not resolved by nearby context."""
+def detect_ambiguities(text: str, source: ProcessedSource | None = None) -> list[Ambiguity]:
+    """Scan a text for vague expressions not resolved by nearby context.
+
+    When `source` is given, spans are annotated with its provenance and the ambiguity records
+    its source id/label.
+    """
     found: list[Ambiguity] = []
     sentences = split_sentences(text)
     counter = 0
     seen: set[tuple[str, int]] = set()
+    src_id = source.source_id if source else ""
+    src_label = source.label if source else ""
+    src_kind = source.kind if source else ""
 
     for s, e, seg in sentences:
         lead = len(seg) - len(seg.lstrip())
@@ -380,18 +427,26 @@ def detect_ambiguities(text: str) -> list[Ambiguity]:
                         continue
                 seen.add(key)
                 counter += 1
+                evidence_span = EvidenceSpan(start=sent_start, end=sent_end, text=sentence)
+                term_span = EvidenceSpan(start=sent_start + m.start(), end=sent_start + m.end(), text=m.group(0))
+                if source is not None:
+                    evidence_span = annotate_span(evidence_span, source)
+                    term_span = annotate_span(term_span, source)
                 found.append(
                     Ambiguity(
                         id=f"AMB-{counter}",
                         term=m.group(0).rstrip("."),
                         category=term.category,
                         quote=sentence,
-                        evidence=EvidenceSpan(start=sent_start, end=sent_end, text=sentence),
-                        term_span=EvidenceSpan(start=sent_start + m.start(), end=sent_start + m.end(), text=m.group(0)),
+                        evidence=evidence_span,
+                        term_span=term_span,
                         why=term.why,
                         question=term.question,
                         resolved=resolved,
                         source="rules",
+                        source_id=src_id,
+                        source_label=src_label,
+                        source_kind=src_kind,
                     )
                 )
     return found
@@ -531,7 +586,7 @@ def _conflict_type_of(c: Contradiction, text: str) -> str:
     return _conflict_type_for_spans(text, c.evidence_a, c.evidence_b)
 
 
-def detect_rule_contradictions(text: str) -> list[Contradiction]:
+def detect_rule_contradictions(text: str, source: ProcessedSource | None = None) -> list[Contradiction]:
     out: list[Contradiction] = []
     seen: set[tuple] = set()
     for rule in _CONFLICT_RULES:
@@ -552,6 +607,9 @@ def detect_rule_contradictions(text: str) -> list[Contradiction]:
                 b_l, b_r = _expand_to_clause(text, bs, be)
                 a_span = EvidenceSpan(start=a_l, end=a_r, text=text[a_l:a_r])
                 b_span = EvidenceSpan(start=b_l, end=b_r, text=text[b_l:b_r])
+                if source is not None:
+                    a_span = annotate_span(a_span, source)
+                    b_span = annotate_span(b_span, source)
                 # Several phrases of the same conflict kind in one clause (e.g. "online payments
                 # and card payments") expand to the same clause. Identity = conflict type +
                 # unordered evidence regions, so that is one conflict, not several.
@@ -573,24 +631,134 @@ def detect_rule_contradictions(text: str) -> list[Contradiction]:
                         evidence_b=b_span,
                         severity=rule.severity,
                         detected_by="rules",
+                        source_a_id=source.source_id if source else "",
+                        source_a_label=source.label if source else "",
+                        source_b_id=source.source_id if source else "",
+                        source_b_label=source.label if source else "",
                     )
                 )
                 break
     return out
 
 
+def detect_cross_source_rule_contradictions(sources: list[ProcessedSource]) -> list[Contradiction]:
+    """Detect rule-based conflicts where the positive and blocking statements come from
+    different sources (e.g. a PDF says payments are required, a client answer says no payments)."""
+    out: list[Contradiction] = []
+    if len(sources) < 2:
+        return out
+    for rule in _CONFLICT_RULES:
+        for src_a in sources:
+            pos = _match_spans(rule.positive, src_a.original_text)
+            if not pos:
+                continue
+            for ps, pe in pos:
+                a_l, a_r = _expand_to_clause(src_a.original_text, ps, pe)
+                if _is_negated(src_a.original_text[a_l:a_r]):
+                    continue
+                for src_b in sources:
+                    if src_b.source_id == src_a.source_id:
+                        continue
+                    blk = _match_spans(rule.block, src_b.original_text)
+                    if not blk:
+                        continue
+                    bs, be = blk[0]
+                    b_l, b_r = _expand_to_clause(src_b.original_text, bs, be)
+                    a_span = annotate_span(EvidenceSpan(start=a_l, end=a_r, text=src_a.original_text[a_l:a_r]), src_a)
+                    b_span = annotate_span(EvidenceSpan(start=b_l, end=b_r, text=src_b.original_text[b_l:b_r]), src_b)
+                    out.append(
+                        Contradiction(
+                            id="",
+                            title=f"{rule.title} (across sources)",
+                            description=(
+                                f"{rule.explanation} The first statement is in “{src_a.label}” and the "
+                                f"conflicting statement is in “{src_b.label}”."
+                            ),
+                            quote_a=a_span.text,
+                            quote_b=b_span.text,
+                            evidence_a=a_span,
+                            evidence_b=b_span,
+                            severity=rule.severity,
+                            detected_by="rules",
+                            source_a_id=src_a.source_id,
+                            source_a_label=src_a.label,
+                            source_b_id=src_b.source_id,
+                            source_b_label=src_b.label,
+                        )
+                    )
+    return out
+
+
+def detect_rule_contradictions_multi(sources: list[ProcessedSource]) -> list[Contradiction]:
+    """Rule contradictions within each source plus cross-source rule conflicts."""
+    out: list[Contradiction] = []
+    for src in sources:
+        out.extend(detect_rule_contradictions(src.original_text, source=src))
+    out.extend(detect_cross_source_rule_contradictions(sources))
+    for i, c in enumerate(out, 1):
+        c.id = f"CON-{i}"
+    return out
+
+
+def _span_source_text(span: EvidenceSpan | None, sources: list[ProcessedSource], fallback: str) -> str:
+    src = _source_for_span(span, sources)
+    return src.original_text if src is not None else fallback
+
+
+def _conflict_type_for_spans_multi(sources: list[ProcessedSource], a: EvidenceSpan | None, b: EvidenceSpan | None) -> str:
+    if a is None or b is None:
+        return "other"
+    ta = _span_source_text(a, sources, "")
+    tb = _span_source_text(b, sources, "")
+    if not ta or not tb:
+        return "other"
+    t = _conflict_type_from_quotes(ta[a.start:a.end], tb[b.start:b.end])
+    if t != "other":
+        return t
+    ka = _normalized_evidence_span(ta, a)
+    kb = _normalized_evidence_span(tb, b)
+    if ka and kb:
+        return _conflict_type_from_quotes(ta[ka[0]:ka[1]], tb[kb[0]:kb[1]])
+    return "other"
+
+
+def _conflict_signature_multi(
+    sources: list[ProcessedSource], conflict_type: str, a: EvidenceSpan | None, b: EvidenceSpan | None
+) -> tuple | None:
+    if a is None or b is None:
+        return None
+    ta = _span_source_text(a, sources, "")
+    tb = _span_source_text(b, sources, "")
+    ka = _normalized_evidence_span(ta, a) if ta else None
+    kb = _normalized_evidence_span(tb, b) if tb else None
+    if ka is None or kb is None:
+        return None
+    left = (a.source_id, ka)
+    right = (b.source_id, kb)
+    return (conflict_type, tuple(sorted((left, right))))
+
+
+def _conflict_type_of_multi(c: Contradiction, sources: list[ProcessedSource]) -> str:
+    if c.detected_by == "rules":
+        return _RULE_KEY_BY_TITLE.get(c.title.replace(" (across sources)", ""), _conflict_type_for_spans_multi(sources, c.evidence_a, c.evidence_b))
+    return _conflict_type_for_spans_multi(sources, c.evidence_a, c.evidence_b)
+
+
 def _merge_model_contradictions(
-    model_items: list, text: str, mapping: dict[str, str], existing: list[Contradiction], warnings: list[ValidationWarning]
+    model_items: list,
+    sources: list[ProcessedSource],
+    existing: list[Contradiction],
+    warnings: list[ValidationWarning],
 ) -> list[Contradiction]:
     out = list(existing)
     seen: set[tuple] = set()
     for c in out:
-        sig = _conflict_signature(text, _conflict_type_of(c, text), c.evidence_a, c.evidence_b)
+        sig = _conflict_signature_multi(sources, _conflict_type_of_multi(c, sources), c.evidence_a, c.evidence_b)
         if sig is not None:
             seen.add(sig)
     for item in model_items:
-        sa, spa = locate_quote(item.quote_a, text, mapping)
-        sb, spb = locate_quote(item.quote_b, text, mapping)
+        sa, spa, src_a = locate_quote_in_sources(item.quote_a, sources, getattr(item, "source_a", "") or "")
+        sb, spb, src_b = locate_quote_in_sources(item.quote_b, sources, getattr(item, "source_b", "") or "")
         if sa not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or sb not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
             _warn(warnings, "contradiction_evidence_unverified",
                   "A contradiction proposed by the AI could not be matched to exact text in the request and was dropped.", "CON-AI")
@@ -599,23 +767,29 @@ def _merge_model_contradictions(
         # Duplicate = same normalised conflict type + the same statements (in either order),
         # whether the original came from the rule engine or an earlier model proposal.
         # A different conflict type over the same statements is a genuinely distinct conflict.
-        conflict_type = _conflict_type_for_spans(text, ea, eb)
-        sig = _conflict_signature(text, conflict_type, ea, eb)
+        conflict_type = _conflict_type_for_spans_multi(sources, ea, eb)
+        sig = _conflict_signature_multi(sources, conflict_type, ea, eb)
         if sig is not None and sig in seen:
             continue
         if sig is not None:
             seen.add(sig)
+        ta = _span_source_text(ea, sources, ea.text)
+        tb = _span_source_text(eb, sources, eb.text)
         out.append(
             Contradiction(
                 id=f"CON-{len(out) + 1}",
                 title="Conflicting statements in the request",
                 description=item.explanation or "The two quoted statements appear to conflict.",
-                quote_a=text[ea.start:ea.end],
-                quote_b=text[eb.start:eb.end],
+                quote_a=ta[ea.start:ea.end],
+                quote_b=tb[eb.start:eb.end],
                 evidence_a=ea,
                 evidence_b=eb,
                 severity=Priority.HIGH,
                 detected_by="ai",
+                source_a_id=ea.source_id,
+                source_a_label=ea.source_label,
+                source_b_id=eb.source_id,
+                source_b_label=eb.source_label,
             )
         )
     return out
@@ -626,18 +800,19 @@ def _merge_model_contradictions(
 def _validate_requirement(
     raw: RawRequirement,
     index: int,
-    processed: ProcessedInput,
+    processed: ProcessedInput | list[ProcessedSource] | ProcessedSource,
     ambiguities: list[Ambiguity],
     contradictions: list[Contradiction],
     warnings: list[ValidationWarning],
 ) -> Requirement:
-    original = processed.original_text
-    mapping = processed.mapping
+    sources = _as_sources(processed)
+    all_text = _combined_text(sources)
     reasons: list[str] = []
     flags: list[str] = []
 
     # --- 1. Evidence verification -----------------------------------------
-    status, spans = locate_quote(raw.source_quote, original, mapping)
+    status, spans, source = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+    original = source.original_text if source is not None else (sources[0].original_text if sources else "")
     quote_text = original[spans[0].start:spans[0].end] if spans else ""
 
     if status == QuoteStatus.VERIFIED:
@@ -661,7 +836,7 @@ def _validate_requirement(
 
     text_for_checks = f"{raw.title}. {raw.description}"
     quote_tokens = set(content_tokens(quote_text))
-    input_tokens = set(content_tokens(original))
+    input_tokens = set(content_tokens(all_text))
 
     # --- 2. Interpretation validation -------------------------------------
     if has_verified_evidence:
@@ -721,7 +896,7 @@ def _validate_requirement(
             _warn(warnings, "unsupported_addition",
                   f"Requirement {raw.id}: the source quote is too generic to support a confirmed requirement.", raw.id)
         if len(desc_only_tokens) >= 4:
-            known_text = f"{quote_text} {original}"
+            known_text = f"{quote_text} {all_text}"
             invented = _invented_features(raw.description, known_text)
             missing_in_quote = _unknown_tokens(desc_only_tokens, quote_tokens)
             missing_everywhere = _unknown_tokens(missing_in_quote, input_tokens)
@@ -755,7 +930,8 @@ def _validate_requirement(
         for amb in ambiguities:
             if amb.resolved:
                 continue
-            if _overlaps(amb.term_span, spans[0]) or (has_verified_evidence and amb.term_span.text.lower() in quote_text.lower()):
+            same_source = not (amb.source_id and spans[0].source_id and amb.source_id != spans[0].source_id)
+            if _overlaps(amb.term_span, spans[0]) or (has_verified_evidence and same_source and amb.term_span.text.lower() in quote_text.lower()):
                 ambiguity_terms.append(amb.term)
                 if raw.id not in amb.requirement_ids:
                     amb.requirement_ids.append(raw.id)
@@ -824,6 +1000,8 @@ def _validate_requirement(
         # Highlight only the verified fragment, never the invented remainder.
         evidence = spans
 
+    src_id = source.source_id if source is not None else ""
+    src_label = source.label if source is not None else ""
     return Requirement(
         id=raw.id or f"R{index}",
         title=raw.title.strip()[:120] or "Untitled requirement",
@@ -840,6 +1018,9 @@ def _validate_requirement(
         is_inferred=is_inferred,
         ambiguity_terms=list(dict.fromkeys(ambiguity_terms)),
         review_flags=list(dict.fromkeys(flags)),
+        source_id=src_id,
+        source_label=src_label,
+        stable_key=make_stable_key(src_id, raw.title, quote_text or raw.source_quote or ""),
     )
 
 
@@ -920,12 +1101,23 @@ def _parse_amounts(text: str) -> list[float]:
     return vals
 
 
-def _validate_budget(raw, processed: ProcessedInput, warnings: list[ValidationWarning]) -> BudgetInfo:
-    original = processed.original_text
-    status, spans = locate_quote(raw.source_quote, original, processed.mapping)
+def _pick_source_for_cue(sources: list[ProcessedSource], cue_re, preferred: ProcessedSource | None) -> ProcessedSource | None:
+    if preferred is not None:
+        return preferred
+    for s in sources:
+        if cue_re.search(s.original_text):
+            return s
+    return sources[0] if sources else None
+
+
+def _validate_budget(raw, processed: ProcessedInput | list[ProcessedSource] | ProcessedSource, warnings: list[ValidationWarning]) -> BudgetInfo:
+    sources = _as_sources(processed)
+    status, spans, source = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
     verified = status in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED)
     review_notes: list[str] = []
 
+    cue_source = _pick_source_for_cue(sources, lexicons.BUDGET_CUE_RE, source if verified else None)
+    original = cue_source.original_text if cue_source is not None else ""
     cue_match = lexicons.BUDGET_CUE_RE.search(original)
     mentioned = bool(raw.mentioned or verified or cue_match)
     if raw.mentioned and not verified and not cue_match:
@@ -934,10 +1126,11 @@ def _validate_budget(raw, processed: ProcessedInput, warnings: list[ValidationWa
         _warn(warnings, "budget_unsupported", "A budget proposed by the AI was not supported by the request and was ignored.")
     elif mentioned and not verified:
         review_notes.append("A budget is mentioned in the request, but no exact supporting quote was verified.")
-        if cue_match and not spans:
+        if cue_match and not spans and cue_source is not None:
             s, e = _expand_to_clause(original, cue_match.start(), cue_match.end())
-            spans = [EvidenceSpan(start=s, end=e, text=original[s:e])]
+            spans = [annotate_span(EvidenceSpan(start=s, end=e, text=original[s:e]), cue_source)]
             status = QuoteStatus.VERIFIED
+            source = cue_source
 
     quote_text = original[spans[0].start:spans[0].end] if spans and status != QuoteStatus.FABRICATED else ""
     amount_min, amount_max = raw.amount_min, raw.amount_max
@@ -1019,11 +1212,14 @@ def _validate_budget(raw, processed: ProcessedInput, warnings: list[ValidationWa
     )
 
 
-def _validate_timeline(raw, processed: ProcessedInput, warnings: list[ValidationWarning]) -> TimelineInfo:
-    original = processed.original_text
-    status, spans = locate_quote(raw.source_quote, original, processed.mapping)
+def _validate_timeline(raw, processed: ProcessedInput | list[ProcessedSource] | ProcessedSource, warnings: list[ValidationWarning]) -> TimelineInfo:
+    sources = _as_sources(processed)
+    status, spans, source = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
     verified = status in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED)
     review_notes: list[str] = []
+
+    cue_source = _pick_source_for_cue(sources, lexicons.TIMELINE_CUE_RE, source if verified else None)
+    original = cue_source.original_text if cue_source is not None else ""
     cue_match = lexicons.TIMELINE_CUE_RE.search(original)
 
     mentioned = bool(raw.mentioned or verified or cue_match)
@@ -1032,10 +1228,11 @@ def _validate_timeline(raw, processed: ProcessedInput, warnings: list[Validation
         review_notes.append("The AI reported a timeline, but no deadline or duration appears in the request.")
         _warn(warnings, "timeline_unsupported", "A timeline proposed by the AI was not supported by the request and was ignored.")
     elif mentioned and not verified:
-        if cue_match:
+        if cue_match and cue_source is not None:
             s, e = _expand_to_clause(original, cue_match.start(), cue_match.end())
-            spans = [EvidenceSpan(start=s, end=e, text=original[s:e])]
+            spans = [annotate_span(EvidenceSpan(start=s, end=e, text=original[s:e]), cue_source)]
             status = QuoteStatus.VERIFIED
+            source = cue_source
             review_notes.append("Timeline was detected in the request; the supporting phrase is highlighted.")
         else:
             review_notes.append("A timeline is mentioned, but no exact supporting quote was verified.")
@@ -1124,10 +1321,10 @@ def _synthesize_ambiguity_requirements(ambiguities: list[Ambiguity]) -> list[tup
         if amb.resolved or amb.requirement_ids:
             continue  # already linked to a requirement, which is downgraded / shown as unclear
         cat = amb.category if amb.category in _AMBIGUITY_CATEGORY_TO_REQ_CATEGORY else "scope"
-        # Design/usability/performance/time/cost terms are merged by category (e.g. "modern" and
-        # "premium" in different sentences are the same design decision). Open-ended scope wording
-        # is merged only within the same sentence so unrelated "etc." / "maybe" stay separate.
-        group_key = cat if cat != "scope" else f"scope:{amb.evidence.start}:{amb.evidence.end}"
+        # Design/usability/performance/time/cost terms are merged by category within one source
+        # (e.g. "modern" and "premium" in different sentences are the same design decision).
+        # Open-ended scope wording is merged only within the same sentence; sources never mix.
+        group_key = f"{cat}:{amb.source_id}" if cat != "scope" else f"scope:{amb.source_id}:{amb.evidence.start}:{amb.evidence.end}"
         if group_key not in groups:
             groups[group_key] = []
             order.append(group_key)
@@ -1157,10 +1354,10 @@ def _synthesize_ambiguity_requirements(ambiguities: list[Ambiguity]) -> list[tup
 
         # Evidence: the exact vague words (term spans in the original text).
         evidence: list[EvidenceSpan] = []
-        seen_spans: set[tuple[int, int]] = set()
+        seen_spans: set[tuple] = set()
         for a in items:
             sp = a.term_span if a.term_span.text.strip() else a.evidence
-            key = (sp.start, sp.end)
+            key = (sp.source_id, sp.start, sp.end)
             if key not in seen_spans:
                 seen_spans.add(key)
                 evidence.append(sp)
@@ -1168,6 +1365,8 @@ def _synthesize_ambiguity_requirements(ambiguities: list[Ambiguity]) -> list[tup
         description = " ".join(dict.fromkeys(a.why.strip() for a in items if a.why.strip()))
         if not description:
             description = f"The wording {quoted_terms} is not specific enough to act on."
+        src_id = items[0].source_id if items else ""
+        src_label = items[0].source_label if items else ""
         req = Requirement(
             id="",
             title=title[:120],
@@ -1184,6 +1383,9 @@ def _synthesize_ambiguity_requirements(ambiguities: list[Ambiguity]) -> list[tup
             is_inferred=False,
             ambiguity_terms=terms,
             review_flags=["vague_wording"],
+            source_id=src_id,
+            source_label=src_label,
+            stable_key=make_stable_key(src_id, title, quotes[0] if quotes else ""),
         )
         out.append((req, items))
     return out
@@ -1202,7 +1404,9 @@ def _synthesize_event_deadline_requirement(timeline: TimelineInfo, ambiguities: 
     # Vague time words in the same sentence (e.g. "quickly") belong to this entry too.
     time_ambs = [
         a for a in ambiguities
-        if not a.resolved and a.category == "time" and not a.requirement_ids and a.evidence.start == evidence.start and a.evidence.end == evidence.end
+        if not a.resolved and a.category == "time" and not a.requirement_ids
+        and a.evidence.start == evidence.start and a.evidence.end == evidence.end
+        and (not a.source_id or not evidence.source_id or a.source_id == evidence.source_id)
     ]
     terms = [f"before {event}"] + [a.term for a in time_ambs if a.term.strip() and a.term.lower() not in ("before " + event.lower(),)]
     req = Requirement(
@@ -1221,6 +1425,9 @@ def _synthesize_event_deadline_requirement(timeline: TimelineInfo, ambiguities: 
         is_inferred=False,
         ambiguity_terms=list(dict.fromkeys(terms)),
         review_flags=["vague_wording", "event_anchored_deadline"],
+        source_id=evidence.source_id,
+        source_label=evidence.source_label,
+        stable_key=make_stable_key(evidence.source_id, f"Exact deadline date — before {event}", timeline.source_quote),
     )
     return req, time_ambs
 
@@ -1228,70 +1435,127 @@ def _synthesize_event_deadline_requirement(timeline: TimelineInfo, ambiguities: 
 # --------------------------------------------------------------------------- main entry
 
 def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult) -> ValidatedExtraction:
-    original = processed.original_text
-    mapping = processed.mapping
+    """Legacy single-source entry point (kept identical for Round 2 callers/tests)."""
+    return validate_extraction_multi(_as_sources(processed), extraction)
+
+
+def _contradiction_superseded(c: Contradiction, resolved_statements: list[str]) -> bool:
+    """True when a client clarification answer explicitly resolved a conflict involving these quotes."""
+    if not resolved_statements:
+        return False
+    haystack = f"{c.quote_a} {c.quote_b}".lower()
+    for stmt in resolved_statements:
+        s = (stmt or "").strip().lower()
+        if len(s) < 12:
+            continue
+        if s in haystack or haystack in s:
+            return True
+    return False
+
+
+def validate_extraction_multi(
+    sources: list[ProcessedSource],
+    extraction: ExtractionResult,
+    *,
+    resolved_statements: list[str] | None = None,
+) -> ValidatedExtraction:
+    """Validate a model proposal against one or more evidence sources.
+
+    `resolved_statements` are original statements that a client clarification answer has
+    explicitly resolved (chosen a side). Contradictions built only from those statements are
+    superseded by the client's later evidence and are not reported again.
+    """
+    sources = list(sources)
     warnings: list[ValidationWarning] = []
 
-    # 1. Rule-based ambiguity detection over the original request.
-    ambiguities = detect_ambiguities(original)
+    # 1. Rule-based ambiguity detection over each source, then verified AI ambiguities.
+    ambiguities: list[Ambiguity] = []
+    for src in sources:
+        ambiguities.extend(detect_ambiguities(src.original_text, source=src))
+    for i, amb in enumerate(ambiguities, 1):
+        if amb.source == "rules":
+            amb.id = f"AMB-{i}"
 
-    # Merge AI-proposed ambiguities that have verified quotes (dedupe by term + position).
     ai_amb_counter = 0
     for raw_amb in extraction.ambiguities:
-        status, spans = locate_quote(raw_amb.quote, original, mapping)
-        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans:
+        status, spans, src = locate_quote_in_sources(raw_amb.quote, sources, getattr(raw_amb, "source_id", "") or "")
+        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans or src is None:
             continue
         span = spans[0]
+        original = src.original_text
         term_span = None
         if raw_amb.term:
             idx = original.lower().find(raw_amb.term.lower().strip(), span.start, span.end)
             if idx != -1:
-                term_span = EvidenceSpan(start=idx, end=idx + len(raw_amb.term.strip()), text=original[idx:idx + len(raw_amb.term.strip())])
+                term_span = annotate_span(
+                    EvidenceSpan(start=idx, end=idx + len(raw_amb.term.strip()), text=original[idx:idx + len(raw_amb.term.strip())]),
+                    src,
+                )
         if term_span is None:
             term_span = span
-        # Already detected by rules on the same term region?
         if any(_overlaps(a.term_span, term_span) for a in ambiguities):
             continue
-        # Skip if a rule-based ambiguity in the same sentence already covers this vague word
-        if any(a.evidence.start == span.start and a.evidence.end == span.end for a in ambiguities):
+        if any(
+            a.source_id == span.source_id and a.evidence.start == span.start and a.evidence.end == span.end
+            for a in ambiguities
+        ):
             continue
         ai_amb_counter += 1
         s, e, seg = _sentence_span_for(original, span.start, span.end)
+        evidence_span = annotate_span(EvidenceSpan(start=s, end=e, text=seg), src)
         ambiguities.append(
             Ambiguity(
                 id=f"AMB-A{ai_amb_counter}",
                 term=raw_amb.term.strip() or seg[:40],
                 category="scope",
                 quote=seg,
-                evidence=EvidenceSpan(start=s, end=e, text=seg),
+                evidence=evidence_span,
                 term_span=term_span,
                 why=raw_amb.why.strip() or "The AI flagged this wording as ambiguous.",
                 question="",
                 resolved=False,
                 source="ai",
+                source_id=src.source_id,
+                source_label=src.label,
+                source_kind=src.kind,
             )
         )
 
-    # 2. Contradictions: rules + verified AI proposals.
-    contradictions = detect_rule_contradictions(original)
-    contradictions = _merge_model_contradictions(extraction.contradictions, original, mapping, contradictions, warnings)
+    # 2. Contradictions: rules within each source + cross-source rules + verified AI proposals.
+    contradictions = detect_rule_contradictions_multi(sources)
+    contradictions = _merge_model_contradictions(extraction.contradictions, sources, contradictions, warnings)
+    if resolved_statements:
+        kept: list[Contradiction] = []
+        superseded = 0
+        for c in contradictions:
+            if _contradiction_superseded(c, resolved_statements):
+                superseded += 1
+                continue
+            kept.append(c)
+        contradictions = kept
+        if superseded:
+            _warn(warnings, "contradiction_resolved_by_client",
+                  f"{superseded} earlier contradiction(s) were resolved by the client's clarification answer and are no longer reported.",
+                  "", "info")
+        for i, c in enumerate(contradictions, 1):
+            c.id = f"CON-{i}"
 
     # 3. Requirements validation.
     validated_reqs: list[Requirement] = []
     for i, raw in enumerate(extraction.requirements, 1):
         if not (raw.title.strip() or raw.description.strip()):
             continue
-        validated_reqs.append(_validate_requirement(raw, i, processed, ambiguities, contradictions, warnings))
+        validated_reqs.append(_validate_requirement(raw, i, sources, ambiguities, contradictions, warnings))
     validated_reqs = _dedupe_and_reindex(validated_reqs)
 
     confirmed = [r for r in validated_reqs if r.final_classification == FinalClassification.CONFIRMED]
     unclear = [r for r in validated_reqs if r.final_classification != FinalClassification.CONFIRMED]
 
-    # 4. Exclusions, preferences, constraints, integrations — evidence verified.
+    # 4. Exclusions, preferences, constraints, integrations — evidence verified in a source.
     exclusions: list[Exclusion] = []
     for i, raw in enumerate(extraction.exclusions, 1):
-        status, spans = locate_quote(raw.source_quote, original, mapping)
-        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
+        status, spans, src = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans or src is None:
             _warn(warnings, "exclusion_evidence_unverified",
                   f"An exclusion ('{raw.title[:40]}') was dropped because its quote could not be verified in the request.", f"EX-{i}")
             continue
@@ -1301,15 +1565,15 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
             id=f"EX-{len(exclusions) + 1}",
             title=raw.title.strip(),
             description=raw.description.strip(),
-            source_quote=original[spans[0].start:spans[0].end],
+            source_quote=src.original_text[spans[0].start:spans[0].end],
             quote_status=status,
             evidence=[spans[0]],
         ))
 
     preferences: list[Preference] = []
     for raw in extraction.design_preferences:
-        status, spans = locate_quote(raw.source_quote, original, mapping)
-        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
+        status, spans, src = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans or src is None:
             continue
         p_span = spans[0]
         vague_terms = [
@@ -1319,7 +1583,7 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
         preferences.append(Preference(
             aspect=raw.aspect.strip() or "general",
             value=raw.value.strip(),
-            source_quote=original[p_span.start:p_span.end],
+            source_quote=src.original_text[p_span.start:p_span.end],
             quote_status=status,
             vague=bool(vague_terms),
             vague_terms=list(dict.fromkeys(vague_terms)),
@@ -1327,8 +1591,8 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
 
     constraints: list[Constraint] = []
     for raw in extraction.constraints:
-        status, spans = locate_quote(raw.source_quote, original, mapping)
-        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
+        status, spans, src = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans or src is None:
             continue
         if any(_overlaps(spans[0], c.evidence[0]) for c in constraints if c.evidence):
             continue
@@ -1336,15 +1600,15 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
             id=f"C-{len(constraints) + 1}",
             title=raw.title.strip(),
             description=raw.description.strip(),
-            source_quote=original[spans[0].start:spans[0].end],
+            source_quote=src.original_text[spans[0].start:spans[0].end],
             quote_status=status,
             evidence=[spans[0]],
         ))
 
     integrations: list[Integration] = []
     for raw in extraction.integrations:
-        status, spans = locate_quote(raw.source_quote, original, mapping)
-        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
+        status, spans, src = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+        if status not in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) or not spans or src is None:
             continue
         if any(_overlaps(spans[0], it.evidence[0]) for it in integrations if it.evidence):
             continue
@@ -1352,15 +1616,12 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
             id=f"INT-{len(integrations) + 1}",
             name=raw.name.strip(),
             purpose=raw.purpose.strip(),
-            source_quote=original[spans[0].start:spans[0].end],
+            source_quote=src.original_text[spans[0].start:spans[0].end],
             quote_status=status,
             evidence=[spans[0]],
         ))
 
     # 4b. Verified integrations that no extracted requirement covers are confirmed scope.
-    # The client named them explicitly (e.g. "Payment through UPI."). If the model filed the
-    # statement only as an integration, dropping it from confirmed scope would lose an agreed
-    # requirement — so it is promoted deterministically with its verified quote as evidence.
     covered_spans: list[EvidenceSpan] = [ev for r in validated_reqs for ev in r.evidence]
     for integ in integrations:
         if not integ.evidence:
@@ -1382,9 +1643,10 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
         existing_ids = {r.id for r in validated_reqs}
         while f"R{n}" in existing_ids:
             n += 1
+        title = f"{integ.name} integration"[:120]
         promoted = Requirement(
             id=f"R{n}",
-            title=f"{integ.name} integration"[:120],
+            title=title,
             description=desc,
             category="integration",
             proposed_classification="confirmed",
@@ -1398,25 +1660,30 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
             is_inferred=False,
             ambiguity_terms=[],
             review_flags=[],
+            source_id=span.source_id,
+            source_label=span.source_label,
+            stable_key=make_stable_key(span.source_id, title, integ.source_quote),
         )
         validated_reqs.append(promoted)
         confirmed.append(promoted)
 
     # 5. Budget & timeline.
-    budget = _validate_budget(extraction.budget, processed, warnings)
-    timeline = _validate_timeline(extraction.timeline, processed, warnings)
+    budget = _validate_budget(extraction.budget, sources, warnings)
+    timeline = _validate_timeline(extraction.timeline, sources, warnings)
 
     # 6. Deliverables from the AI: only verified ones are retained for the intelligence engine.
     deliverables: list[ValidatedDeliverable] = []
     for raw in extraction.deliverables:
-        status, spans = locate_quote(raw.source_quote, original, mapping)
-        if status in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED):
+        status, spans, src = locate_quote_in_sources(raw.source_quote, sources, getattr(raw, "source_id", "") or "")
+        if status in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED) and spans and src is not None:
             deliverables.append(ValidatedDeliverable(
                 title=raw.title.strip(),
                 description=raw.description.strip(),
-                source_quote=original[spans[0].start:spans[0].end],
+                source_quote=src.original_text[spans[0].start:spans[0].end],
                 quote_status=status,
                 evidence=[spans[0]],
+                source_id=spans[0].source_id,
+                source_label=spans[0].source_label,
             ))
         else:
             _warn(warnings, "deliverable_evidence_unverified",
@@ -1424,7 +1691,7 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
 
     # 7. Project info.
     ptype = extraction.project.project_type
-    obj_status, obj_spans = locate_quote(extraction.project.objective_quote, original, mapping)
+    obj_status, obj_spans, _obj_src = locate_quote_in_sources(extraction.project.objective_quote, sources, "")
     project = ProjectInfo(
         title=extraction.project.title.strip()[:100] or "Untitled project",
         project_type=ptype,
@@ -1436,7 +1703,7 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
     )
 
     # 8. Injection notice.
-    if processed.injection_signals:
+    if any(s.injection_signals for s in sources):
         _warn(warnings, "prompt_injection_detected",
               "The request contains wording that looks like an attempt to instruct the AI. It was treated as untrusted data and ignored as an instruction.",
               "", "info")
@@ -1454,23 +1721,23 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
                   f"Requirement {r.id} appears to be an instruction aimed at the AI, not a project requirement; it was excluded from confirmed scope.", r.id)
 
     # 9. Budget/timeline ambiguity linkage and explicit unclear entries.
-    # a) Multiple budget figures conflict -> ambiguity.
     if budget.mentioned and budget.review_notes and any("Multiple budget" in n for n in budget.review_notes):
-        s, e = 0, len(original)
-        if budget.evidence:
-            s, e = budget.evidence[0].start, budget.evidence[0].end
-        ambiguities.append(Ambiguity(
-            id=f"AMB-B{len(ambiguities) + 1}",
-            term="multiple budget figures",
-            category="cost",
-            quote=budget.evidence[0].text if budget.evidence else original[:200],
-            evidence=EvidenceSpan(start=s, end=e, text=original[s:e]),
-            term_span=EvidenceSpan(start=s, end=e, text=original[s:e]),
-            why="The request contains more than one budget figure, so the confirmed budget cannot be determined.",
-            question="You mentioned more than one budget figure. Which single budget range is confirmed for this project, and what must it include?",
-            source="rules",
-        ))
-    # b) A budget stated as approximate ("around 50k") is itself unclear even when no lexicon term hit.
+        ev = budget.evidence[0] if budget.evidence else None
+        if ev is not None:
+            ambiguities.append(Ambiguity(
+                id=f"AMB-B{len(ambiguities) + 1}",
+                term="multiple budget figures",
+                category="cost",
+                quote=ev.text,
+                evidence=ev,
+                term_span=ev,
+                why="The request contains more than one budget figure, so the confirmed budget cannot be determined.",
+                question="You mentioned more than one budget figure. Which single budget range is confirmed for this project, and what must it include?",
+                source="rules",
+                source_id=ev.source_id,
+                source_label=ev.source_label,
+                source_kind=ev.source_kind,
+            ))
     if budget.mentioned and budget.source_quote and re.search(
         r"(?i)\b(?:around|approximately|approx\.?|roughly|about|near(?:ly)?|up\s*to|something\s+like|~)\b", budget.source_quote
     ):
@@ -1486,8 +1753,10 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
                 why="The budget is expressed as an approximation, so the maximum the client will commit is not confirmed.",
                 question="Is this budget a firm ceiling? What is the maximum you can commit, and what must it include?",
                 source="rules",
+                source_id=ev.source_id,
+                source_label=ev.source_label,
+                source_kind=ev.source_kind,
             ))
-    # c) A vague deadline word ("quickly", "soon") without a resolved date -> ambiguity in the timeline quote.
     if timeline.mentioned and timeline.source_quote and not timeline.deadline_iso:
         if re.search(r"(?i)\b(?:quickly|soon|asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immediately|later|sometime)\b", timeline.source_quote):
             ev = timeline.evidence[0] if timeline.evidence else None
@@ -1502,12 +1771,12 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
                     why="The timeline is described in vague terms rather than a specific date, so delivery cannot be planned.",
                     question="What is the specific date or number of weeks by which this needs to be delivered?",
                     source="rules",
+                    source_id=ev.source_id,
+                    source_label=ev.source_label,
+                    source_kind=ev.source_kind,
                 ))
 
-    # 10. Every unresolved ambiguity must be visible under Needs Clarification: synthesize explicit
-    # entries for ambiguities not attached to any AI-proposed requirement, and for event-anchored
-    # deadlines. Each synthesized entry gets a real requirement id and the linked ambiguities point
-    # to it, so questions/evidence link back to the entry.
+    # 10. Every unresolved ambiguity must be visible under Needs Clarification.
     synthesized_pairs: list[tuple[Requirement, list[Ambiguity]]] = []
     ev_pair = _synthesize_event_deadline_requirement(timeline, ambiguities)
     if ev_pair is not None:
@@ -1527,7 +1796,6 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
                 if s_req.id not in a.requirement_ids:
                     a.requirement_ids.append(s_req.id)
 
-    # Link ambiguities to the project when unresolved and unattached (handled by question engine).
     return ValidatedExtraction(
         project=project,
         confirmed=confirmed,
@@ -1542,4 +1810,5 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
         ambiguities=ambiguities,
         deliverables=deliverables,
         warnings=warnings,
+        sources=sources,
     )

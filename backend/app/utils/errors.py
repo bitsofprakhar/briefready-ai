@@ -66,3 +66,117 @@ class AIInvalidResponseError(AppError):
     status_code = 502
     code = "ai_invalid_response"
     retryable = True
+
+
+# --------------------------------------------------------------------------- Round 3: projects, links, uploads
+
+class OwnerKeyRequiredError(AppError):
+    status_code = 401
+    code = "owner_key_required"
+
+
+class OwnerKeyInvalidError(AppError):
+    status_code = 401
+    code = "invalid_owner_key"
+
+
+class ProjectNotFoundError(AppError):
+    status_code = 404
+    code = "project_not_found"
+
+
+class LinkInvalidError(AppError):
+    status_code = 404
+    code = "link_invalid"
+
+
+class LinkExpiredError(AppError):
+    status_code = 410
+    code = "link_expired"
+
+
+class LinkRevokedError(AppError):
+    status_code = 410
+    code = "link_revoked"
+
+
+class RoundClosedError(AppError):
+    status_code = 410
+    code = "round_closed"
+
+
+class QuestionNotInRoundError(AppError):
+    status_code = 422
+    code = "question_not_in_round"
+
+
+class AnswerRequiredError(AppError):
+    status_code = 422
+    code = "answer_required"
+
+
+class IdempotencyConflictError(AppError):
+    status_code = 409
+    code = "idempotency_conflict"
+
+
+class VersionConflictError(AppError):
+    status_code = 409
+    code = "version_conflict"
+
+
+class AnalysisInProgressError(AppError):
+    status_code = 409
+    code = "analysis_in_progress"
+
+
+class FileTypeUnsupportedError(AppError):
+    status_code = 415
+    code = "file_type_unsupported"
+
+
+class FileTooLargeError(AppError):
+    status_code = 413
+    code = "file_too_large"
+
+
+class PayloadTooLargeError(AppError):
+    status_code = 413
+    code = "payload_too_large"
+
+
+class TooManyFilesError(AppError):
+    status_code = 422
+    code = "too_many_files"
+
+
+class FileCorruptError(AppError):
+    status_code = 422
+    code = "file_corrupt"
+
+
+class FileEncryptedError(AppError):
+    status_code = 422
+    code = "file_encrypted"
+
+
+class ScannedPdfUnsupportedError(AppError):
+    status_code = 422
+    code = "scanned_pdf_unsupported"
+
+
+class ProcessingTimeoutError(AppError):
+    status_code = 422
+    code = "processing_timeout"
+    retryable = True
+
+
+class OCRUnavailableError(AppError):
+    status_code = 422
+    code = "ocr_unavailable"
+
+
+class DatabaseUnavailableError(AppError):
+    status_code = 503
+    code = "database_unavailable"
+    retryable = True

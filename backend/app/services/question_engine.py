@@ -22,7 +22,6 @@ from app.schemas.analysis import (
     Requirement,
 )
 from app.schemas.extraction import RawQuestion
-from app.services.input_processor import ProcessedInput
 from app.services.validation_engine import Ambiguity, ValidatedExtraction
 from app.utils.text import content_tokens
 
@@ -186,7 +185,7 @@ def _dedupe(questions: list[ClarificationQuestion], threshold: float = 0.6) -> l
 
 
 def generate_questions(
-    processed: ProcessedInput,
+    processed,
     validated: ValidatedExtraction,
     missing_decisions: list[MissingDecision],
     raw_open_questions: Iterable[RawQuestion] = (),

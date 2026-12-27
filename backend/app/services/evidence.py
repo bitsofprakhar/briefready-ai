@@ -152,6 +152,70 @@ def quote_in_text(quote: str, text: str, mapping: dict[str, str] | None = None) 
     return status in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED)
 
 
+def annotate_span(span: EvidenceSpan, source) -> EvidenceSpan:
+    """Attach source/location provenance to a span located in a ProcessedSource."""
+    segment = None
+    for seg in getattr(source, "segments", []) or []:
+        if seg.start <= span.start < seg.end or (seg.start == span.start and seg.end == span.end):
+            segment = seg
+            break
+    if segment is None:
+        for seg in getattr(source, "segments", []) or []:
+            if span.start < seg.end and span.end > seg.start:
+                segment = seg
+                break
+    image_ref = str((getattr(source, "meta", {}) or {}).get("image_ref", "")) if getattr(source, "kind", "") == "image" else ""
+    return span.model_copy(update={
+        "source_id": getattr(source, "source_id", ""),
+        "source_label": getattr(source, "label", ""),
+        "source_kind": getattr(source, "kind", ""),
+        "location_label": segment.label if segment is not None else getattr(source, "label", ""),
+        "page_number": segment.page_number if segment is not None else None,
+        "speaker": segment.speaker if segment is not None else "",
+        "image_ref": image_ref,
+    })
+
+
+def locate_quote_in_sources(
+    quote: str,
+    sources: list,
+    preferred_source_id: str = "",
+) -> tuple[QuoteStatus, list[EvidenceSpan], object | None]:
+    """Locate a quote in a named source, falling back to a unique match across all sources.
+
+    Returns (status, annotated spans, source). A quote that matches several different
+    sources ambiguously is treated as fabricated unless a preferred source resolves it.
+    """
+    raw = _clean_quote(quote or "")
+    if not raw:
+        return QuoteStatus.ABSENT, [], None
+    if not sources:
+        return QuoteStatus.FABRICATED, [], None
+
+    preferred = next((s for s in sources if s.source_id == preferred_source_id), None)
+    if preferred is not None:
+        status, spans = locate_quote(raw, preferred.original_text, preferred.mapping)
+        if status != QuoteStatus.FABRICATED:
+            return status, [annotate_span(sp, preferred) for sp in spans], preferred
+
+    matches: list[tuple[QuoteStatus, list[EvidenceSpan], object]] = []
+    for src in sources:
+        if preferred is not None and src.source_id == preferred.source_id:
+            continue
+        status, spans = locate_quote(raw, src.original_text, src.mapping)
+        if status != QuoteStatus.FABRICATED:
+            matches.append((status, [annotate_span(sp, src) for sp in spans], src))
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        # Prefer an exact match if exactly one source has it; otherwise ambiguous.
+        exact = [m for m in matches if m[0] in (QuoteStatus.VERIFIED, QuoteStatus.NORMALIZED)]
+        if len(exact) == 1:
+            return exact[0]
+        return QuoteStatus.FABRICATED, [], None
+    return QuoteStatus.FABRICATED, [], None
+
+
 def normalize_quote_for_compare(q: str) -> str:
     return normalize_ws(q).lower()
 

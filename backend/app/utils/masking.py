@@ -38,7 +38,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("UPI", re.compile(r"\b[a-zA-Z0-9.\-_]{2,}@(?:upi|okaxis|okhdfcbank|okicici|oksbi|ybl|paytm|apl)\b")),
 ]
 
-_PLACEHOLDER_RE = re.compile(r"\[(EMAIL|PHONE|CREDENTIAL|APIKEY|CARD|URL|IFSC|UPI)_(\d+)\]")
+_PLACEHOLDER_RE = re.compile(r"\[(?:[A-Z0-9]+_)?(EMAIL|PHONE|CREDENTIAL|APIKEY|CARD|URL|IFSC|UPI)_(\d+)\]")
 
 
 @dataclass
@@ -60,8 +60,12 @@ def _is_plausible_phone(raw: str) -> bool:
     return True
 
 
-def mask_sensitive(text: str) -> MaskResult:
-    """Replace sensitive spans with placeholders. Returns masked text + reversible mapping."""
+def mask_sensitive(text: str, placeholder_prefix: str = "") -> MaskResult:
+    """Replace sensitive spans with placeholders. Returns masked text + reversible mapping.
+
+    `placeholder_prefix` (e.g. "S2_") keeps placeholders unique when several sources are
+    masked independently and later sent to the model together.
+    """
     mapping: dict[str, str] = {}
     counts: dict[str, int] = {}
     counters: dict[str, int] = {}
@@ -94,7 +98,7 @@ def mask_sensitive(text: str) -> MaskResult:
             if overlaps(s, e):
                 continue
             counters[kind] = counters.get(kind, 0) + 1
-            placeholder = f"[{kind}_{counters[kind]}]"
+            placeholder = f"[{placeholder_prefix}{kind}_{counters[kind]}]"
             mapping[placeholder] = raw
             counts[kind] = counts.get(kind, 0) + 1
             occupied.append((s, e))

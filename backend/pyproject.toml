@@ -9,3 +9,4 @@ ignore = ["B008", "E501", "UP042"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["E402", "B011"]
+"app/alembic/versions/*" = ["E501"]

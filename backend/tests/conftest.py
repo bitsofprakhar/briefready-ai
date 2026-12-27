@@ -31,6 +31,7 @@ class FakeExtractor(AIExtractor):
         super().__init__(settings)
         self._result = result
         self.calls = 0
+        self.last_sources: list[Any] = []
 
     def is_configured(self) -> bool:
         return True
@@ -41,6 +42,18 @@ class FakeExtractor(AIExtractor):
             raise self._result
         if callable(self._result):
             res = self._result(processed)
+        else:
+            res = self._result
+        return res, {"model": "fake-model", "attempts": 1, "duration_ms": 1.0, "repaired_json": False}
+
+    async def extract_sources(self, sources):  # type: ignore[override]
+        """Fixture result for multi-source runs; records the sources it was given."""
+        self.calls += 1
+        self.last_sources = list(sources)
+        if isinstance(self._result, Exception):
+            raise self._result
+        if callable(self._result):
+            res = self._result(sources)
         else:
             res = self._result
         return res, {"model": "fake-model", "attempts": 1, "duration_ms": 1.0, "repaired_json": False}
@@ -58,6 +71,27 @@ def settings() -> Settings:
         CORS_ORIGINS="",
         RATE_LIMIT_PER_MINUTE=50,
         APP_ENV="test",
+        DATABASE_URL="sqlite:///:memory:",
+        SEMANTIC_VERIFICATION_ENABLED=False,
+    )
+
+
+@pytest.fixture
+def file_settings(tmp_path) -> Settings:
+    """Settings backed by a temporary SQLite file (persistence across app restarts)."""
+    return Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-2.5-flash",
+        MAX_INPUT_CHARS=12000,
+        MIN_INPUT_CHARS=20,
+        GEMINI_TIMEOUT_SECONDS=5,
+        GEMINI_MAX_RETRIES=1,
+        CORS_ORIGINS="",
+        RATE_LIMIT_PER_MINUTE=100,
+        APP_ENV="test",
+        DATABASE_URL=f"sqlite:///{tmp_path / 'test.db'}",
+        SEMANTIC_VERIFICATION_ENABLED=False,
+        OCR_ENABLED=False,
     )
 
 

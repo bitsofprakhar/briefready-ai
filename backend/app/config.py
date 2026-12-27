@@ -36,6 +36,32 @@ class Settings(BaseSettings):
     # on the same origin. Empty in local development and in the Caddy compose stack.
     frontend_dist_dir: str = Field(default="", alias="FRONTEND_DIST_DIR")
 
+    # ---- Round 3: persistence, sharing, uploads, semantic verification ----
+    # SQLite by default (local dev/tests); set to postgresql+psycopg://... in production.
+    database_url: str = Field(default="sqlite:///./data/briefready.db", alias="DATABASE_URL")
+    # Public base URL used when building client clarification links (empty = derive from request).
+    public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
+    share_token_default_expiry_days: int = Field(default=7, alias="SHARE_TOKEN_DEFAULT_EXPIRY_DAYS")
+    share_token_max_expiry_days: int = Field(default=30, alias="SHARE_TOKEN_MAX_EXPIRY_DAYS")
+    max_upload_bytes: int = Field(default=10 * 1024 * 1024, alias="MAX_UPLOAD_BYTES")
+    max_files_per_project: int = Field(default=5, alias="MAX_FILES_PER_PROJECT")
+    max_sources_total_chars: int = Field(default=40000, alias="MAX_SOURCES_TOTAL_CHARS")
+    max_pdf_pages: int = Field(default=100, alias="MAX_PDF_PAGES")
+    max_docx_blocks: int = Field(default=2000, alias="MAX_DOCX_BLOCKS")
+    max_image_pixels: int = Field(default=25_000_000, alias="MAX_IMAGE_PIXELS")
+    processing_timeout_seconds: float = Field(default=20.0, alias="PROCESSING_TIMEOUT_SECONDS")
+    ocr_enabled: bool = Field(default=True, alias="OCR_ENABLED")
+    semantic_verification_enabled: bool = Field(default=True, alias="SEMANTIC_VERIFICATION_ENABLED")
+    semantic_max_checks: int = Field(default=20, alias="SEMANTIC_MAX_CHECKS")
+    semantic_timeout_seconds: float = Field(default=30.0, alias="SEMANTIC_TIMEOUT_SECONDS")
+    semantic_confidence_threshold: float = Field(default=0.6, alias="SEMANTIC_CONFIDENCE_THRESHOLD")
+    event_poll_ms: int = Field(default=500, alias="EVENT_POLL_MS")
+    event_retention_days: int = Field(default=7, alias="EVENT_RETENTION_DAYS")
+    client_rate_limit_per_minute: int = Field(default=60, alias="CLIENT_RATE_LIMIT_PER_MINUTE")
+    client_submit_rate_limit_per_minute: int = Field(default=10, alias="CLIENT_SUBMIT_RATE_LIMIT_PER_MINUTE")
+    upload_rate_limit_per_minute: int = Field(default=10, alias="UPLOAD_RATE_LIMIT_PER_MINUTE")
+    max_answer_chars: int = Field(default=4000, alias="MAX_ANSWER_CHARS")
+
     @field_validator("gemini_model")
     @classmethod
     def _strip_model(cls, v: str) -> str:
@@ -52,6 +78,14 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.lower().startswith("sqlite")
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.database_url.lower().startswith(("postgresql", "postgres"))
 
 
 @lru_cache

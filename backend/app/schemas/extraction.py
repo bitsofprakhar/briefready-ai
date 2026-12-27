@@ -32,18 +32,21 @@ class RawRequirement(_Model):
     )
     constraints: list[str] = Field(default_factory=list, description="Constraints or conditions attached to this requirement")
     rationale: str = Field(description="One sentence explaining why this classification was proposed")
+    source_id: str = Field(default="", description="Id of the source containing the quote (from the delimited source labels). Empty for single-source requests.")
 
 
 class RawDeliverable(_Model):
     title: str = Field(description="Deliverable name, e.g. 'Responsive marketing website'")
     description: str = Field(default="", description="Short description of what is delivered")
     source_quote: str = Field(default="", description="Exact verbatim substring from the request, or empty if inferred")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawPreference(_Model):
     aspect: str = Field(description="e.g. visual_style, color, typography, tone, branding, references")
     value: str = Field(description="What the client prefers")
     source_quote: str = Field(description="Exact verbatim substring supporting this preference")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawBudget(_Model):
@@ -55,6 +58,7 @@ class RawBudget(_Model):
     is_flexible: bool = Field(default=False, description="True if the client indicates flexibility")
     notes: str = Field(default="", description="Any conditions, e.g. 'excluding hosting'")
     source_quote: str = Field(default="", description="Exact verbatim substring mentioning budget")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawTimeline(_Model):
@@ -65,36 +69,43 @@ class RawTimeline(_Model):
     is_fixed: bool = Field(default=False, description="True if the client states the date is fixed/hard")
     notes: str = Field(default="")
     source_quote: str = Field(default="", description="Exact verbatim substring mentioning timeline")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawConstraint(_Model):
     title: str = Field(description="Short constraint title")
     description: str = Field(default="")
     source_quote: str = Field(description="Exact verbatim substring from the request")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawIntegration(_Model):
     name: str = Field(description="Integration or third-party service name")
     purpose: str = Field(default="", description="What the integration should do")
     source_quote: str = Field(description="Exact verbatim substring from the request")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawExclusion(_Model):
     title: str = Field(description="Short title of what is explicitly NOT wanted")
     description: str = Field(default="")
     source_quote: str = Field(description="Exact verbatim substring from the request")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawAmbiguity(_Model):
     quote: str = Field(description="Exact verbatim substring containing the vague wording")
     term: str = Field(description="The vague word or phrase")
     why: str = Field(description="Why this is ambiguous and what decision is needed")
+    source_id: str = Field(default="", description="Id of the source containing the quote")
 
 
 class RawContradiction(_Model):
     quote_a: str = Field(description="Exact verbatim substring of the first statement")
     quote_b: str = Field(description="Exact verbatim substring of the conflicting statement")
     explanation: str = Field(description="How the two statements conflict")
+    source_a: str = Field(default="", description="Id of the source containing quote_a")
+    source_b: str = Field(default="", description="Id of the source containing quote_b")
 
 
 class RawQuestion(_Model):

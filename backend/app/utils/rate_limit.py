@@ -17,15 +17,16 @@ class SlidingWindowRateLimiter:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def check(self, key: str) -> tuple[bool, int]:
-        """Return (allowed, retry_after_seconds)."""
+    def check(self, key: str, limit: int | None = None) -> tuple[bool, int]:
+        """Return (allowed, retry_after_seconds). `limit` overrides the default for this key."""
+        effective_limit = max(1, limit if limit is not None else self.limit)
         now = time.monotonic()
         with self._lock:
             q = self._hits[key]
             cutoff = now - self.window
             while q and q[0] <= cutoff:
                 q.popleft()
-            if len(q) >= self.limit:
+            if len(q) >= effective_limit:
                 retry_after = max(1, int(self.window - (now - q[0])) + 1)
                 return False, retry_after
             q.append(now)

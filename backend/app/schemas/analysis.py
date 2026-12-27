@@ -32,6 +32,47 @@ class EvidenceSpan(BaseModel):
     start: int
     end: int
     text: str
+    # Round 3 provenance (optional defaults keep single-source Round 2 responses unchanged)
+    source_id: str = ""
+    source_label: str = ""
+    source_kind: str = ""
+    location_label: str = ""
+    page_number: int | None = None
+    speaker: str = ""
+    image_ref: str = ""
+
+
+class SourceSegmentInfo(BaseModel):
+    ordinal: int
+    kind: str = "text_block"          # page | paragraph | table_row | speaker_turn | text_block
+    label: str = ""
+    speaker: str = ""
+    page_number: int | None = None
+    start: int
+    end: int
+    text: str = ""
+
+
+class SourceSummary(BaseModel):
+    id: str
+    kind: str = "text"                # text | pdf | docx | image | transcript | clarification_answer
+    label: str = ""
+    text: str = ""
+    char_count: int = 0
+    segments: list[SourceSegmentInfo] = Field(default_factory=list)
+    meta: dict[str, object] = Field(default_factory=dict)
+
+
+class SemanticCheck(BaseModel):
+    check_id: str = ""
+    claim: str = ""
+    evidence_quote: str = ""
+    source_id: str = ""
+    relation: Literal["entails", "contradicts", "not_entailed", "uncertain"] = "entails"
+    confidence: float = 0.0
+    optional: bool = False
+    explanation: str = ""
+    method: Literal["rules", "ai"] = "rules"
 
 
 class Requirement(BaseModel):
@@ -50,6 +91,12 @@ class Requirement(BaseModel):
     is_inferred: bool = False
     ambiguity_terms: list[str] = Field(default_factory=list)
     review_flags: list[str] = Field(default_factory=list)
+    # Round 3 additions
+    source_id: str = ""
+    source_label: str = ""
+    stable_key: str = ""
+    semantic_checks: list[SemanticCheck] = Field(default_factory=list)
+    superseded_by: str = ""
 
 
 class MissingDecision(BaseModel):
@@ -75,7 +122,12 @@ class Contradiction(BaseModel):
     evidence_b: EvidenceSpan | None = None
     severity: Priority = Priority.HIGH
     related_requirement_ids: list[str] = Field(default_factory=list)
-    detected_by: Literal["ai", "rules", "both"] = "rules"
+    detected_by: Literal["ai", "rules", "both", "semantic"] = "rules"
+    source_a_id: str = ""
+    source_a_label: str = ""
+    source_b_id: str = ""
+    source_b_label: str = ""
+    explanation: str = ""
 
 
 class ClarificationQuestion(BaseModel):
@@ -244,6 +296,10 @@ class AnalysisResponse(BaseModel):
     stages: list[StageReport] = Field(default_factory=list)
     input_stats: InputStats
     extraction_meta: ExtractionMeta = Field(default_factory=ExtractionMeta)
+    # Round 3 additions
+    sources: list[SourceSummary] = Field(default_factory=list)
+    analysis_version: int = 0
+    clarification_context: str = ""
 
 
 class AnalyzeRequest(BaseModel):
@@ -269,3 +325,7 @@ class HealthResponse(BaseModel):
     model: str
     max_input_chars: int
     rate_limit_per_minute: int
+    persistence_configured: bool = True
+    db_ok: bool = True
+    semantic_enabled: bool = True
+    ocr_enabled: bool = True
