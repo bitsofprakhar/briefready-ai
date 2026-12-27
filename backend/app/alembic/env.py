@@ -30,7 +30,17 @@ target_metadata = Base.metadata
 
 
 def _database_url() -> str:
-    return os.getenv("DATABASE_URL") or get_settings().database_url
+    url = os.getenv("DATABASE_URL") or get_settings().database_url
+    # On a fresh clone the SQLite directory (backend/data/) does not exist yet. Create it here so
+    # `alembic upgrade head` works before the app has ever run.
+    prefix = "sqlite:///"
+    if url.startswith(prefix):
+        raw = url[len(prefix):]
+        if raw and not raw.startswith(":memory:") and not raw.startswith("file:"):
+            db_path = Path(raw)
+            if db_path.parent and str(db_path.parent) not in ("", "."):
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+    return url
 
 
 def run_migrations_offline() -> None:
