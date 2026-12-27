@@ -4,8 +4,11 @@
 **Repository:** <https://github.com/bitsofprakhar/briefready-ai>
 
 BriefReady AI runs on **Railway** as a **single service**: one container serves the FastAPI backend
-(`/api/*`) and the built React SPA on the same origin over Railway-provided HTTPS. No Caddy, no separate
-web service, no database, no volumes.
+(`/api/*`) and the built React SPA on the same origin over Railway-provided HTTPS. No Caddy and no separate web
+service. **Round 3 (deployed 2026-12-27):** a Railway volume `briefready-ai-volume` is mounted at `/app/data` with
+SQLite (`DATABASE_URL=sqlite:////app/data/briefready.db`); the container runs Alembic migrations at start. Sections
+1–7 below describe the Round 2 stateless deployment; the “Round 3 deployment update” at the end is the current
+runbook.
 
 ```
 Public user ── HTTPS (443) ──► Railway edge (TLS, *.up.railway.app)
@@ -160,8 +163,9 @@ Pick one (least destructive first):
 3. **Remove the public domain only:** `railway domain delete dc9e6d3c-8846-468d-935f-3396516b3d7b`
    (service keeps running privately until stopped).
 
-Because the app is stateless (no volumes, no database), deleting the project loses nothing except the
-deployed copy; everything is reproducible from GitHub + the Dockerfile.
+Round 2 was stateless (no volumes, no database), so deleting the project lost nothing except the deployed copy.
+**Round 3 stores project data on the Railway volume** — back up `/app/data/briefready.db` before deleting or
+recreating the project/service, or the persistent projects and client answers are lost.
 
 ## 7. Troubleshooting
 

@@ -3,7 +3,12 @@
 Base URL: same origin as the web app (`/api/...`). In development Vite proxies `/api` to `http://127.0.0.1:8000`.
 Interactive OpenAPI docs: `/api/docs` (schema at `/api/openapi.json`).
 
-No authentication. No cookies. Requests are processed in memory and not stored.
+**Round 3 (current behaviour):** projects, sources (extracted text), analyses, answers, rounds and brief versions are
+stored persistently and accessed with an anonymous owner key (`Authorization: Bearer <owner_key>`) or a
+round-scoped client link token. Raw uploaded files are never stored. See “Round 3 API additions” below.
+
+**Legacy stateless endpoint (Round 2):** `POST /api/analyze` requires no authentication, sets no cookies, and its
+request is processed in memory without being stored.
 
 ---
 

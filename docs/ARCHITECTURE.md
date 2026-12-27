@@ -2,8 +2,11 @@
 
 > AI proposes. Code verifies.
 
-BriefReady AI is a stateless two-container web application. This document describes the modules, the data
-flow, the validation rules and the decisions behind them.
+This document describes the modules, the data flow, the validation rules and the decisions behind BriefReady AI.
+**Round 3 (current):** the product is a persistent, single-service application — sections 1–7 below describe the
+Round 2 stateless pipeline, which is preserved as the legacy `POST /api/analyze` flow; the “Round 3 architecture”
+sections at the end describe persistence, ownership, client links, real-time sync, semantic verification and
+multimodal ingestion.
 
 ## 1. System overview
 
@@ -22,8 +25,8 @@ FastAPI app (app/main.py)
 Google Gemini API (google-genai SDK) — only the masked request text is sent
 ```
 
-Nothing is stored: no database, no session, no request log. The temporary masking map lives in memory for the
-duration of one request.
+Round 2 stateless behaviour: nothing was stored — no database, no session, no request log; the temporary masking
+map lived in memory for the duration of one request. (Round 3 stores projects persistently; see section 10.)
 
 ## 2. Backend modules
 

@@ -261,6 +261,14 @@ describe("Persistent project flow (mocked network)", () => {
     expect((sseCall![1] as RequestInit).headers).toMatchObject({ Authorization: `Bearer ${OWNER_KEY}` });
   });
 
+  it("home page does not claim that nothing is stored (projects are persistent)", async () => {
+    mockApi();
+    render(<App />);
+    expect(await screen.findByTestId("privacy-chip")).toHaveTextContent(/saved to your private project/i);
+    expect(screen.queryByText(/nothing is stored on our servers/i)).toBeNull();
+    expect(screen.getByText(/analyses are saved as projects/i)).toBeInTheDocument();
+  });
+
   it("selects questions by default, creates a share link and shows it once", async () => {
     const fetchMock = mockApi();
     const user = userEvent.setup();

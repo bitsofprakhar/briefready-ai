@@ -153,8 +153,8 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5" aria-hidden="true" /> No account needed
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" /> Nothing is stored on our servers
+            <span className="inline-flex items-center gap-1.5" data-testid="privacy-chip">
+              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" /> Saved to your private project · raw files never stored
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI proposes. Code verifies.

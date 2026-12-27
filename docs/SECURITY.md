@@ -1,6 +1,9 @@
 # Security & Reliability
 
-This document lists the controls implemented in the Round 2 MVP and states their limits honestly.
+This document lists the security controls and states their limits honestly. Sections 1–9 describe the Round 2
+stateless MVP; **sections 10–18 describe the Round 3 product that is deployed today** (persistent projects,
+owner keys, hashed client links, uploads, semantic verification). Where the two differ (for example “No persistence”
+in section 2, which applies only to the legacy `POST /api/analyze` endpoint), the Round 3 sections take precedence.
 
 ## 1. Credentials & secrets
 
@@ -23,7 +26,7 @@ This document lists the controls implemented in the Round 2 MVP and states their
 | Injection signals | Regex screening for "ignore previous instructions", role override / "developer mode", prompt-exfiltration requests, fake delimiters and fake role markers. Signals are reported to the user as a validation note; the text is still analysed as data. |
 | AI meta-requests | Requirements whose title/description ask for the system prompt, hidden instructions or API keys are removed from confirmed scope (`ai_meta_instruction`). |
 | No raw logging | `app/utils/logging.py` logs only event names, counts, durations, error class names and the random request id. Request text, masked mappings and credentials are never logged. Uvicorn access log is disabled in Docker. |
-| No persistence | Nothing is written to disk or a database. The masking map exists only for the duration of one request. |
+| No persistence (legacy `POST /api/analyze` only) | The stateless endpoint writes nothing to disk or a database; its masking map exists only for the duration of one request. The default project flow **does persist** — see section 10. |
 | Safe errors | Error responses use fixed messages and codes; unexpected exceptions return a generic `internal_error` without the exception text. Validation errors list field names only, never the body. |
 
 ## 3. Sensitive-information masking
@@ -97,7 +100,8 @@ model's interpretation is correct.
 - Backend and frontend dependencies are pinned to exact versions in `requirements.txt` and `package.json`
   (`package-lock.json` committed). Docker base images are pinned to minor tags (`python:3.12-slim`,
   `node:22-alpine`, `caddy:2.8-alpine`).
-- No database, ORM, auth library or session store is present, which removes whole classes of risk.
+- Round 2 had no database, ORM, auth library or session store. Round 3 adds SQLAlchemy/Alembic, an owner-key auth
+  dependency and hashed client-link tokens (sections 10–12); there is still no password login or session cookie.
 
 ## 9. Reliability
 
