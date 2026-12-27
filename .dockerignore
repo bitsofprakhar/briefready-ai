@@ -19,6 +19,10 @@ backend/**/__pycache__
 backend/requirements-dev.txt
 backend/pyproject.toml
 backend/pytest.ini
+backend/data
+*.db
+*.db-wal
+*.db-shm
 
 frontend/node_modules
 frontend/dist

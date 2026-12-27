@@ -216,3 +216,195 @@ is limited to short fades/slides and the stage check animation; `prefers-reduced
 - **Templates as JSON, not code:** decisions and questions can be reviewed and extended without touching the
   engines; applicability and priority rules are data.
 - **Single uvicorn worker:** stateless and predictable; the in-memory rate limiter assumes one process.
+
+---
+
+# Round 3 architecture (additions)
+
+> The Round 2 description above still applies to the legacy stateless flow (`POST /api/analyze`).
+> Round 3 adds persistent projects, clarification rounds, real-time sync, semantic verification and
+> multimodal sources around the same pipeline.
+
+## 8. System overview (Round 3)
+
+```
+Freelancer SPA                              Client SPA (/c/<token>, no login)
+  owner key in localStorage                   token in URL path
+  Authorization: Bearer <owner_key>           Referrer-Policy: no-referrer
+        │                                           │
+        └────────────── HTTPS (Railway edge) ───────┘
+                            │
+                FastAPI (app/main.py)
+                  ├─ routes/analyze.py     legacy stateless (unchanged)
+                  ├─ routes/projects.py    owner-scoped + public client routes
+                  ├─ routes/health.py      AI + DB + semantic + OCR status
+                  ├─ dependencies.py       owner auth, DB session, rate limits
+                  ├─ db.py                 engine/session (SQLite pragmas, Postgres pool_pre_ping)
+                  ├─ models.py             SQLAlchemy 2 models (17 tables)
+                  ├─ alembic/              migrations (upgrade head at container start)
+                  └─ services/
+                       ├─ project_service.py      ownership, rounds, tokens, answers, resolution, brief versions, events
+                       ├─ job_runner.py           DB-tracked background analyses, coalescing, restart recovery
+                       ├─ document_processor.py   PDF / DOCX / image OCR / transcript extraction + validation
+                       ├─ semantic_engine.py      deterministic semantic baseline + Gemini verifier
+                       ├─ input_processor.py      per-source masking + segments (ProcessedSource)
+                       ├─ evidence.py             quote location in a named source / across sources + provenance
+                       ├─ validation_engine.py    multi-source deterministic validation, stable keys, supersession
+                       ├─ pipeline.py             run_analysis_sources(...) (6 stages + semantic checks)
+                       └─ (intelligence, questions, brief generator extended for multi-source)
+                            │
+                            ▼
+                SQLite (default / volume) or PostgreSQL (DATABASE_URL)
+                            │
+                events outbox ──► SSE (/api/projects/{id}/events)
+                            │
+                            ▼
+                Google Gemini API (masked text, semantic verification, OCR)
+```
+
+## 9. Multi-source pipeline
+
+`ProcessedSource` = `{source_id, kind, label, original_text, normalized_text, masked_text, mapping, segments, meta}`.
+Each source gets its own reversible masking map with unique placeholder prefixes (`[S2_EMAIL_1]`), so a
+placeholder returned by the model is restored to the right value before locating the quote.
+
+- **Evidence:** `locate_quote_in_sources(quote, sources, preferred_source_id)` searches the named source first,
+  then accepts a unique match in exactly one other source; ambiguous matches are rejected as fabricated. Every
+  located span is annotated with `source_id`, `source_label`, `source_kind`, `location_label`, `page_number`,
+  `speaker` and `image_ref` (`annotate_span`).
+- **Contradictions:** rule checks run within each source and across sources
+  (`detect_rule_contradictions_multi`); AI-proposed contradictions must verify in their sources; semantic
+  contradictions must cite verified quotes and are deduplicated by evidence-span overlap.
+- **Stable keys:** each requirement gets `stable_key = sha1(source_id | normalized title | normalized quote)`;
+  the UI version-diff endpoint (`/changes`) uses it to report added/removed/changed requirements.
+- **Supersession:** when a client clarification answer resolves a contradiction (explicitly chooses a side),
+  `resolved_statements_for_project` collects the original statements; `validate_extraction_multi` then drops
+  contradictions built only from them and records a `contradiction_resolved_by_client` note. Semantic
+  contradictions that merely restate the resolved conflict are filtered the same way.
+- **Legacy compatibility:** `run_analysis(text, ...)` and `validate_extraction(processed, extraction)` remain
+  thin wrappers over the multi-source functions with a single `src_0` source.
+
+## 10. Persistence model
+
+Tables (see `backend/app/models.py`, migration `backend/app/alembic/versions/bb3f1984a4a1_round3_initial_schema.py`):
+
+`projects`, `sources`, `source_segments`, `analyses`, `analysis_sources`, `requirements`,
+`evidence_references`, `questions`, `clarification_rounds`, `round_questions`, `answer_submissions`,
+`client_answers`, `share_tokens`, `brief_versions`, `events`, `semantic_cache`.
+
+Key decisions:
+
+- **Append-only history:** answers keep `revision_number` (only `is_current` is evidence), briefs keep versions,
+  analyses keep numbered snapshots with the full `AnalysisResponse` JSON for rendering.
+- **Raw uploads are not stored:** `sources.content_text` holds extracted text only; `meta` holds filename, MIME,
+  page/paragraph counts, `ocr_used`, `image_ref` (SHA-256) and a checksum. No bytes, no temporary files.
+- **Client answers as evidence:** each accepted answer creates a `sources` row (`kind='clarification_answer'`) and
+  one segment; a revised answer marks the previous source `removed` (kept for history, excluded from analysis).
+- **Event outbox:** `events.id` is monotonic (SQLite `AUTOINCREMENT`, Postgres identity). Every state change and
+  its event are committed in the same transaction. Events carry metadata only (ids, counts, statuses).
+- **SQLite pragmas:** `foreign_keys=ON`, `busy_timeout=30000`, WAL + `synchronous=NORMAL` for file databases;
+  `sqlite_autoincrement` on `events` so ids never repeat after pruning.
+- **PostgreSQL:** `pool_pre_ping`, small pool, same Alembic migrations.
+
+## 11. Ownership and client links
+
+- **Owner key:** `secrets.token_urlsafe(32)` (256 bits) returned once on `POST /api/projects`; only
+  `sha256(key)` is stored (`projects.owner_key_hash`, unique). Requests send `Authorization: Bearer <key>`;
+  unknown or non-owned projects return **404**. Rotation replaces the hash. Deletion cascades.
+- **Share tokens:** `secrets.token_urlsafe(32)`, stored as `sha256` in `share_tokens` with `expires_at`,
+  `revoked_at`, `round_id`. The raw token appears only in the creation/rotation response and in the `/c/<token>`
+  URL. Validation (`validate_share_token`) checks hash existence → revocation → expiry → round open.
+- **Public client view:** only the project title, the round's context message, the shared questions (priority,
+  question, why it matters, up to two context quotes, the client's own answer, resolution summary) and progress.
+- **Rate limits:** per-IP sliding windows for client reads (60/min), submissions (10/min), uploads (10/min).
+
+## 12. Clarification lifecycle and revalidation
+
+1. Freelancer ticks questions and `POST /api/projects/{id}/rounds` creates a round + token.
+2. Client `POST /api/client/{token}/answers` (optional `Idempotency-Key`): answers validated, deduplicated,
+   stored as sources, `round_questions.status = 'answered'`, an `analyses` row is queued, events are appended
+   (`answer_received`, `analysis_started`, `round_updated`), all in one transaction.
+3. `AnalysisJobRunner` claims the job (`queued → running`), builds `ProcessedSource`s from active sources
+   (original text first, uploads, then current answers), runs `run_analysis_sources` with
+   `resolved_statements` and stage callbacks (each stage completion is an event).
+4. On success, one transaction persists requirements/evidence/questions, a brief version, round resolutions and
+   the `analysis_completed` / `questions_updated` / `brief_version_created` events.
+5. `evaluate_round_resolutions` decides each answered question:
+   - non-substantive or tentative answer → `needs_further_clarification`;
+   - contradiction → resolved only when the answer explicitly decides the conflict (otherwise still-flagged
+     conflicts keep it open);
+   - missing decision → resolved only when the decision key is no longer missing;
+   - unclear requirement → resolved when the requirement is confirmed or the concrete answer supersedes the vague
+     wording; an answer that introduces new vague wording keeps it open;
+   - shared questions that disappeared from the revalidated analysis become `withdrawn` (unless the same
+     question key was answered in another round).
+6. Jobs are coalesced per project; on startup `recover_on_startup` marks stale `running` jobs `interrupted`
+   (with an event) and re-queues `queued` ones.
+
+## 13. Brief versioning
+
+- `brief_versions`: `generated` (first analysis), `manual_edit` (`PATCH` with `base_version_id`, 409 on stale
+  base), `regenerated` (later analyses).
+- If the current brief is a manual edit, a regenerated brief is stored as `pending_review`; the manual version
+  stays current until the freelancer applies the regenerated one (`POST .../briefs/{id}/apply`).
+- Generated/regenerated versions replace a current generated version (the old one becomes `superseded`).
+
+## 14. Real-time synchronization
+
+- `GET /api/projects/{id}/events` streams `text/event-stream`. Query `after` and header `Last-Event-ID` resume
+  from a cursor; `once=true` returns the current batch and closes (used by tests).
+- The handler polls the `events` table every `EVENT_POLL_MS` (default 500 ms), emits `id/event/data` frames,
+  heartbeats every 15 s, and closes after 25 minutes (`event: reconnect`).
+- If the cursor predates the retained window, the server emits `sync_required` with the latest id.
+- Frontend `useProject` consumes the stream with `fetch` (bearer auth), dedupes by event id, refetches project
+  state on connect and on key events, reconnects with exponential backoff (1, 2, 4 … 15 s), and switches to
+  5-second polling after 3 consecutive failures (with periodic stream retries). Connection state is shown as
+  Live / Reconnecting / Polling / Offline.
+- Stage progress in the project view comes from `stage_completed` events; the legacy NDJSON stream is unchanged.
+
+## 15. Semantic verification
+
+See [docs/EVALUATION.md](EVALUATION.md) for the full description, dataset and measured results. Summary:
+
+- `deterministic_semantic_check(claim, quote, source_text)` → `SemanticCheck(relation, confidence, optional,
+  explanation, method='rules')`: bigram/phrase support, paraphrase groups, stem matching, polarity mismatch,
+  optional wording, uncertainty bands.
+- `SemanticVerifier` (Gemini) batches up to `SEMANTIC_MAX_CHECKS` candidates per analysis, uses the existing
+  model + fallback chain, caches verdicts in an LRU keyed by model + prompt hash, and re-verifies every
+  requirement quote before applying a verdict.
+- Integration (`apply_semantic_verification`): downgrade-only. Flags: `optional_suggestion`,
+  `semantic_contradiction`, `semantic_not_entailed`, `semantic_uncertain`; model contradictions require verified
+  quotes and are deduplicated. Failure degrades to the deterministic result with a warning.
+
+## 16. Multimodal ingestion
+
+`document_processor.py`:
+
+| Source | Extractor | Segments | Notes |
+| --- | --- | --- | --- |
+| PDF | `pypdf` page-by-page; scanned pages detected (< 20 non-space chars) → `GeminiOCR.ocr_pdf` or `scanned_pdf_unsupported` | `kind='page'`, `label='Page N'`, `page_number` | Encrypted PDFs → `file_encrypted`; > `MAX_PDF_PAGES` → `file_too_large` |
+| DOCX | `python-docx` body order: paragraphs + table rows | `paragraph`, `table_row` | Zip-bomb ratio/size guard; corrupt → `file_corrupt` |
+| Image (PNG/JPEG/WebP) | Pillow verification + dimensions; `GeminiOCR.ocr_image` | one `text_block` | `meta.image_ref`, `ocr_used`, `coordinates_available=false`; no coordinates claimed |
+| Transcript (.txt/.md) | speaker-line regex `Speaker: text` (with optional `[hh:mm]`), fallback to paragraphs | `speaker_turn` with `speaker` and turn label | `meta.speakers` |
+| Plain text | `extract_plain_text` | paragraph blocks | |
+
+`extract_from_upload` enforces the extension allowlist, checks magic bytes against the extension, size limits,
+UTF-8 decoding for text files and dispatches to the extractor. `POST /api/projects` / `.../sources` read files
+with `max_upload_bytes + 1`, run extraction in a worker thread with a timeout, and enforce the combined
+character limit. Raw bytes never touch the database.
+
+## 17. Frontend routes and state
+
+| Route | Component | Notes |
+| --- | --- | --- |
+| `/` | `App.tsx` → `HomePage` | Request workspace (text + uploads), project list for this browser, recovery code entry |
+| `/projects/:id` | `ProjectPage.tsx` | Analysis workspace, question selection, Share panel (rounds, links, statuses, answers), sources manager, recovery code, delete, version changes |
+| `/projects/:id/brief` | `BriefEditor.tsx` (with `server` props) | Versioned brief: save version (optimistic concurrency), version history + preview, pending regenerated brief banner + apply |
+| `/c/:token` | `ClientClarificationPage.tsx` | Public clarification page: progress, prioritised questions, partial submit, confirmation, expired/revoked/invalid states |
+| `/recover` | `RecoverPage` | Validate a recovery code and open the project |
+| `/?legacy=1` | `LegacyFlow` | Round 2 stateless flow (POST /api/analyze) with "Save as project" |
+
+Routing is a small `useRoute` hook over the History API (`pushState`/`popstate`) — back/forward and deep links
+work without adding a router dependency. `useProject(projectId)` owns loading, refresh, SSE, reconnect and
+polling fallback. `EvidenceViewer` shows one tab per source and builds highlights only from spans whose
+`source_id` matches the selected source; `RequirementCard` shows provenance, semantic checks and flags.

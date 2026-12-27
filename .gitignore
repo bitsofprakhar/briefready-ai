@@ -32,6 +32,13 @@ caddy_data/
 caddy_config/
 *.log
 
+# Local SQLite database (default DATABASE_URL)
+backend/data/
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+*.sqlite3
+
 # Editors / OS
 .vscode/
 .idea/

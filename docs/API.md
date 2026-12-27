@@ -186,3 +186,168 @@ Responses include `Cache-Control: no-store`; error bodies never echo the submitt
 
 `RATE_LIMIT_PER_MINUTE` requests per client IP per 60-second sliding window (in-memory, resets on restart).
 Behind Caddy the client IP is taken from `X-Forwarded-For`.
+
+---
+
+# Round 3 API additions
+
+Base: same origin. Owner-scoped endpoints require `Authorization: Bearer <owner_key>` (returned once by
+`POST /api/projects`). Unknown or non-owned projects return `404 project_not_found`. Public client endpoints
+are token-scoped and never accept the owner key. All responses carry `Cache-Control: no-store`; errors use the
+same `{"error": {code, message, retryable, details}}` shape.
+
+## Health (extended)
+
+`GET /api/health` keeps the Round 2 fields and adds `version: "3.0.0"`, `persistence_configured`, `db_ok`,
+`semantic_enabled`, `ocr_enabled`. `status` is `degraded` when the AI key is missing **or** the database ping fails.
+
+## Projects
+
+### `POST /api/projects`
+
+JSON `{ "text": "..." }` or `multipart/form-data` with `text` (optional when files are present), one or more
+`files` parts, and optional `transcript_kind=transcript` (forces transcript parsing for uploaded text files).
+Limits: text 20–`MAX_INPUT_CHARS`; files ≤ 10 MB, ≤ 5 per project, combined extracted text ≤ 40,000 chars.
+
+Returns `200` with the full project state plus `owner_key` (shown once — store it). The first analysis is queued;
+poll `GET /api/projects/{id}` or stream `/events`.
+
+Errors: `422 invalid_input`, `413 input_too_large` / `file_too_large` / `payload_too_large`,
+`415 file_type_unsupported`, `422 file_corrupt` / `file_encrypted` / `scanned_pdf_unsupported` / `ocr_unavailable` /
+`too_many_files` / `processing_timeout`, `429 rate_limited`.
+
+### `GET /api/projects/{id}` — project state
+
+```jsonc
+{
+  "project": { "id": "…", "title": "Bakery Website", "project_type": "business_website", "version": 3,
+               "current_analysis_id": "…", "current_brief_version_id": "…", "created_at": "…", "updated_at": "…" },
+  "analysis_id": "…", "analysis_status": "completed",   // none | queued | running | completed | failed | interrupted
+  "analysis_version": 2, "analysis_error": null,
+  "analysis": { /* AnalysisResponse (Round 2 fields + sources[], analysis_version, clarification_context,
+                   Requirement.semantic_checks[], Requirement.stable_key, EvidenceSpan provenance fields,
+                   Contradiction.source_a_id/source_b_id/source_a_label/source_b_label, detected_by: rules|ai|both|semantic */ },
+  "sources": [ { "id": "…", "kind": "pdf", "label": "brief.pdf", "char_count": 1200, "status": "active",
+                 "meta": { "page_count": 2, "ocr_used": false }, "created_at": "…" } ],
+  "questions": [ { "id": "…", "question_key": "…", "priority": "blocker", "kind": "contradiction",
+                   "question": "…", "why_it_matters": "…", "related_requirement_ids": ["R4"], "related_decision_key": "",
+                   "source_quotes": [], "status": "resolved", "round_id": "…", "round_number": 1,
+                   "resolution_summary": "…", "answer_text": "…" } ],
+  "rounds": [ { "id": "…", "round_number": 1, "status": "open", "context_message": "…", "created_at": "…",
+                "questions": [ { "id": "…", "question_id": "…", "status": "shared", "answer_text": "", "resolution_summary": "" } ],
+                "share_tokens": [ { "id": "…", "active": true, "expires_at": "…", "revoked_at": null, "use_count": 3 } ] } ],
+  "brief_versions": [ { "id": "…", "version_number": 2, "title": "…", "source": "regenerated", "status": "current" } ],
+  "current_brief": { "id": "…", "version_number": 2, "source": "regenerated", "status": "current", "markdown": "…" },
+  "pending_brief": null,
+  "share_tokens": [ { "id": "…", "round_id": "…", "active": true } ]
+}
+```
+
+Question statuses: `pending` (not shared), `shared`, `answered`, `under_review`, `resolved`,
+`needs_further_clarification`, `withdrawn`.
+
+### Other project endpoints
+
+| Method & path | Body / notes |
+| --- | --- |
+| `GET /api/projects` | `{ projects: [{id, title, project_type, status, updated_at, created_at, source_count, confirmed_count, question_count}] }` for the owner key. |
+| `POST /api/projects/recover` | Bearer = recovery code → `{ projects: [...] }` or `404 project_not_found`. |
+| `DELETE /api/projects/{id}` | `{ deleted: true }` — removes all project data (cascade). |
+| `POST /api/projects/{id}/owner-key/rotate` | `{ owner_key }` (new key; old key stops working). |
+| `POST /api/projects/{id}/sources` | JSON `{text}` or multipart `text` + `files` → `{ sources: [...] }`. |
+| `DELETE /api/projects/{id}/sources/{source_id}` | `{ removed: true }` (soft-removes; excluded from analysis). |
+| `POST /api/projects/{id}/analyses` | `202 { analysis_id, status }`; coalesces if one is queued/running (`coalesced: true`). |
+| `GET /api/projects/{id}/briefs` | `{ versions: [...] }` newest first. |
+| `GET /api/projects/{id}/briefs/{version_id}` | Version with `markdown`. |
+| `PATCH /api/projects/{id}/brief` | `{ base_version_id, title, markdown }` → new `manual_edit` version; `409 version_conflict` with `details.current_version_id` if the base is stale. |
+| `POST /api/projects/{id}/briefs/{version_id}/apply` | Makes a `pending_review` version current. |
+| `GET /api/projects/{id}/changes` | `{ from_version, to_version, added[], removed[], changed[], new_contradictions }` between the two latest completed analyses. |
+
+## Clarification rounds and links
+
+### `POST /api/projects/{id}/rounds`
+
+```json
+{ "question_ids": ["…"], "expires_in_days": 7, "context_message": "Please confirm these details." }
+```
+
+Returns `201`:
+
+```jsonc
+{ "id": "…", "round_number": 1, "status": "open", "questions": [ … ],
+  "share_tokens": [ { "id": "…", "active": true, "expires_at": "…" } ],
+  "share_url": "https://<host>/c/<token>", "share_path": "/c/<token>", "token": "<raw token — shown once>" }
+```
+
+`expires_in_days` defaults to `SHARE_TOKEN_DEFAULT_EXPIRY_DAYS` and is clamped to `SHARE_TOKEN_MAX_EXPIRY_DAYS`.
+Errors: `422 invalid_input`, `422 question_not_in_round`.
+
+### Token lifecycle
+
+- `DELETE /api/projects/{id}/share-tokens/{token_id}` → revoked token metadata (`revoked_at` set). Immediate effect.
+- `POST /api/projects/{id}/share-tokens/{token_id}/rotate` → `201` with a new `share_url`/`share_path`; the old token is revoked.
+- `POST /api/projects/{id}/rounds/{round_id}/close` → round status `closed` (links stop working).
+
+## Events (SSE)
+
+`GET /api/projects/{id}/events` — `text/event-stream`; query `after=<event id>` or header `Last-Event-ID` to resume;
+`once=true` returns the available batch and closes.
+
+```
+id: 42
+event: analysis_completed
+data: {"id":42,"type":"analysis_completed","project_id":"…","round_id":null,"payload":{"version":2,"confirmed":2,"questions":10,"brief_version":2,"brief_status":"current"},"created_at":"…"}
+```
+
+Event types: `analysis_started`, `stage_completed` (`payload.stage` = StageReport), `analysis_completed`,
+`analysis_failed`, `answer_received`, `questions_updated`, `round_updated`, `brief_version_created`,
+`share_token_revoked`, `project_updated`, and `sync_required` (cursor older than the retained window).
+Payloads carry ids, counts and statuses only — never client text or answers.
+
+## Public client endpoints
+
+### `GET /api/client/{token}`
+
+```jsonc
+{ "project_title": "Bakery Website", "round_number": 1, "status": "open", "context_message": "…",
+  "expires_at": "…",
+  "questions": [ { "question_id": "…", "status": "shared", "priority": "blocker", "kind": "contradiction",
+                   "question": "…", "why_it_matters": "…", "context_quotes": ["…"], "answer_text": "",
+                   "resolution_summary": "" } ],
+  "progress": { "answered": 0, "total": 2 } }
+```
+
+Only the shared questions of this round are returned (sorted blocker → high → medium). Errors:
+`404 link_invalid`, `410 link_expired`, `410 link_revoked`, `410 round_closed`, `429 rate_limited`.
+
+### `POST /api/client/{token}/answers`
+
+Header `Idempotency-Key: <uuid>` (recommended). Body:
+
+```json
+{ "answers": [ { "question_id": "…", "answer_text": "Customers only submit orders and pay outside the website." } ] }
+```
+
+Returns `202` on first acceptance:
+
+```jsonc
+{ "submission": { "accepted_question_ids": ["…"], "round_id": "…", "round_number": 1, "analysis_id": "…", "status": "accepted" },
+  "round": { /* the updated client view */ }, "created": true }
+```
+
+- Same `Idempotency-Key` + same payload → `200` with the stored response and `created: false` (no second job).
+- Same key + different payload → `409 idempotency_conflict`.
+- Errors: `422 answer_required` (no non-empty answers), `422 question_not_in_round`, `422 invalid_input`
+  (answer longer than `MAX_ANSWER_CHARS`), `410 link_*`, `429 rate_limited` (`Retry-After`).
+
+Answers are persisted as `clarification_answer` sources; a new answer for an already-answered question creates
+a new revision and marks the previous source `removed` (kept in history).
+
+## New error codes
+
+`owner_key_required` (401), `invalid_owner_key` (401), `project_not_found` (404), `link_invalid` (404),
+`link_expired` (410), `link_revoked` (410), `round_closed` (410), `question_not_in_round` (422),
+`answer_required` (422), `idempotency_conflict` (409), `version_conflict` (409), `analysis_in_progress` (409),
+`file_type_unsupported` (415), `file_too_large` (413), `payload_too_large` (413), `too_many_files` (422),
+`file_corrupt` (422), `file_encrypted` (422), `scanned_pdf_unsupported` (422), `processing_timeout` (422),
+`ocr_unavailable` (422), `database_unavailable` (503).

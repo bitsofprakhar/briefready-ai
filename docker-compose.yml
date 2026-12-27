@@ -24,6 +24,12 @@ services:
       # Same-origin through Caddy: no CORS origins needed in production
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       APP_ENV: production
+      # Persistence: SQLite on a named volume by default; set DATABASE_URL to PostgreSQL to switch.
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/briefready.db}
+      SEMANTIC_VERIFICATION_ENABLED: ${SEMANTIC_VERIFICATION_ENABLED:-true}
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+    volumes:
+      - briefready_data:/app/data
     expose:
       - "8000"
     healthcheck:
@@ -72,3 +78,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  briefready_data:

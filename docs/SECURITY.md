@@ -108,3 +108,137 @@ model's interpretation is correct.
 - Health checks on both containers; `restart: unless-stopped`; Compose starts `web` only after `backend` is
   healthy; container logs are rotated (10 MB × 3).
 - The UI marks a stage complete only on a real backend `stage` event, so a failure never looks like success.
+
+---
+
+# Round 3 security and privacy update
+
+## 10. What is stored now (privacy disclosure)
+
+BriefReady AI is no longer stateless. When you analyse a request, the following are stored in the project
+database (`DATABASE_URL`, SQLite file or PostgreSQL) so the project can be recovered and shared:
+
+| Stored | Not stored |
+| --- | --- |
+| Extracted source text (pasted text, PDF/DOCX/transcript text, OCR text from images and scanned pages) | Raw uploaded files (bytes are processed in memory and discarded) |
+| Source metadata: filename, kind, page/paragraph counts, `ocr_used`, image SHA-256 reference, checksum | Passwords, credentials, API keys (masked before AI calls; the original text is stored for evidence matching) |
+| Analysis snapshots, requirements, evidence offsets/quotes, contradictions, questions, missing decisions, brief versions | Client-link tokens in plaintext (only SHA-256 hashes are stored) |
+| Client answers and revisions, round statuses, resolution summaries | Owner keys in plaintext (only the SHA-256 hash is stored) |
+| Event metadata (ids, counts, statuses) | Raw request text or answers in logs or events |
+
+**What is sent to Google Gemini:** masked text of all active sources (pasted text, extracted PDF/DOCX/transcript
+text, client answers), requirement/quote pairs for semantic verification, and — when OCR is enabled — the raw
+bytes of uploaded images and scanned PDF pages. OCR results are stored as extracted text with a note that OCR
+was used; no image-region coordinates are claimed.
+
+**Control:** the project owner can delete a project at any time (`DELETE /api/projects/{id}`, or “Delete project”
+in the UI), which cascades to all sources, analyses, answers, rounds, tokens, brief versions and events. Client
+links can be revoked or replaced at any moment. Source removal excludes a source from future analyses.
+
+The privacy notice in the request workspace was updated to match this behaviour.
+
+## 11. Project ownership (no login)
+
+- `POST /api/projects` generates a 256-bit owner key (`secrets.token_urlsafe(32)`), returns it once and stores
+  only `SHA-256(key)` (`projects.owner_key_hash`, unique). The browser keeps it in `localStorage` and sends
+  `Authorization: Bearer <key>`.
+- The key is also shown as a **recovery code** in the project panel so the owner can open the project on another
+  device; it is never placed in a URL, log or event. Rotation (`POST /api/projects/{id}/owner-key/rotate`)
+  immediately invalidates the old key.
+- Unknown and non-owned project ids both return `404 project_not_found` (no enumeration signal). Missing or
+  malformed keys return `401 owner_key_required` / `invalid_owner_key`.
+- The client-facing API never accepts the owner key and never exposes owner-only data (no sources text, no
+  unselected questions, no brief, no tokens). A share token used as a bearer key does not grant owner access
+  (tested).
+- **Honest limitation:** the owner key is a bearer credential in browser storage. XSS or a compromised browser
+  profile could read it; the CSP (`script-src 'self'`), React escaping and no-raw-HTML rendering reduce that risk.
+  Anyone with the recovery code can manage the project — the UI warns about this.
+
+## 12. Secure client links
+
+| Control | Implementation |
+| --- | --- |
+| Unpredictable token | `secrets.token_urlsafe(32)` (256 bits) |
+| Hashed at rest | Only `SHA-256(token)` in `share_tokens.token_hash`; the full link is shown once at creation |
+| Scope | One round of one project; the public view returns only shared questions, their context quotes and the client's own answers |
+| Expiry | `expires_at` (default 7 days, configurable 1–30); `410 link_expired` |
+| Revocation | `DELETE .../share-tokens/{id}` sets `revoked_at`; `410 link_revoked` immediately. Rotation issues a new token and revokes the old one |
+| Round state | Closing a round rejects its links (`410 round_closed`) |
+| No leakage | `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, uvicorn access log disabled, structured logs never include tokens or answers |
+| Rate limiting | Per-IP limits: client reads 60/min, submissions 10/min, uploads 10/min (`Retry-After` on 429) |
+| Duplicate submissions | `Idempotency-Key` unique per round; same key + different payload → `409 idempotency_conflict` |
+| Answer history | Revisions are append-only; a revised answer supersedes the previous source for future analyses while history stays queryable |
+
+## 13. Upload security
+
+- **Allowlist + content check:** `.pdf`, `.docx`, `.png`, `.jpg/.jpeg`, `.webp`, `.txt`, `.md`, `.csv`; magic bytes
+  must match the extension (PDF header, PNG/JPEG/WebP signatures, ZIP for DOCX, no binary magic for text).
+- **Limits:** `MAX_UPLOAD_BYTES` 10 MB per file, `MAX_FILES_PER_PROJECT` 5, `MAX_SOURCES_TOTAL_CHARS` 40,000,
+  `MAX_PDF_PAGES` 100, `MAX_DOCX_BLOCKS` 2,000, `MAX_IMAGE_PIXELS` 25 MP, `PROCESSING_TIMEOUT_SECONDS` 20.
+- **Safe parsing:** encrypted PDFs → `file_encrypted`; corrupt files → `file_corrupt`; DOCX zip-bomb guard
+  (uncompressed size ≤ 50 MB and compression ratio check); images verified with Pillow before OCR; filenames are
+  sanitized and never used as filesystem paths; files are read with `max_upload_bytes + 1` to detect oversize
+  input; extraction runs in a worker thread with a timeout.
+- **Scanned PDFs / images:** OCR via Gemini vision only when `OCR_ENABLED`; failures raise `scanned_pdf_unsupported`
+  or `ocr_unavailable` — the server never guesses text. No image-region coordinates are fabricated.
+- **Prompt injection in documents/answers:** extracted text and answers go through the same masking, delimiter
+  neutralisation and injection-signal screening as pasted text; the validation layer still requires exact verified
+  quotes, so an instruction inside a document cannot become confirmed scope (tested).
+- **Raw files are never persisted** (no database column, no temp directory kept).
+
+## 14. Semantic verification safety
+
+- Verdicts can only **downgrade or flag** a requirement; nothing can be confirmed by the semantic layer.
+- Every quote cited in an AI-proposed contradiction is re-located in its named source; unverifiable citations
+  are dropped with a warning.
+- Candidate checks are capped (`SEMANTIC_MAX_CHECKS`) to bound cost and latency; failures degrade to the
+  deterministic result with a `semantic_verification_unavailable` note.
+- Source text in the semantic prompt is wrapped in untrusted-data delimiters; the system instruction says it is
+  data, never instructions.
+
+## 15. Headers and transport (Round 3)
+
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'
+  https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:;
+  connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`.
+- `Cross-Origin-Opener-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- `Strict-Transport-Security` in production; `Cache-Control: no-store` on `/api/*` and `/c/*`.
+- CORS remains disabled by default; when configured it allows `Authorization`, `Idempotency-Key` and
+  `Last-Event-ID` headers.
+
+## 16. Reliability and abuse resistance (Round 3)
+
+- Background jobs are DB-tracked (`queued → running → completed/failed/interrupted`); stale running jobs are
+  interrupted on startup and queued ones resumed; at most one running job per project (coalescing).
+- Answers are committed before events and before the revalidation job is scheduled; the outbox is written in the
+  same transaction as the state change.
+- Database failures return `503 database_unavailable` (or `/api/health` `degraded` with `db_ok: false`) without
+  crashing the process; migration failures at container start do not prevent the app from starting in degraded mode.
+- Client-side: double-submit protection (disabled button + idempotency key), reconnect with backoff, polling
+  fallback, visible connection states, error boundary-style states for every failure code, and recovery codes.
+
+## 17. Honest limitations (Round 3)
+
+- Masking remains best-effort regex; names and prose addresses are not masked. OCR sends raw image pixels to
+  Gemini.
+- The owner key and recovery code are bearer secrets stored in browser storage; there is no password or 2FA.
+- In-memory rate limiters reset on restart and are per process (single replica).
+- Event retention (7 days) means very old cursors receive `sync_required` and refetch.
+- The semantic evaluation and its metrics are a small curated benchmark, not a security or accuracy guarantee.
+
+
+## 18. Production deployment notes (2026-12-27)
+
+- **Container user:** the entrypoint starts as root only to `chown` the mounted Railway volume (`/app/data`) to
+  `appuser` (uid 10001) when needed, then drops privileges with `setpriv --reuid=10001 --regid=10001
+  --clear-groups` before running Alembic and uvicorn. Application code, migrations and the web server run as the
+  non-root user; no shell or SSH is exposed.
+- **SQLite on the volume:** WAL mode, `foreign_keys=ON`, `busy_timeout=30000`, one replica (single writer). The
+  database file contains source text, answers and briefs — treat the Railway volume as sensitive data and back it
+  up privately; the owner can delete projects from the UI/API.
+- **Verified in production:** CSP, COOP, HSTS, nosniff, frame-deny and no-referrer headers; HTTP → HTTPS 301;
+  structured JSON errors for unknown API paths and invalid client links; no API keys, tokens or client answers in
+  `railway logs` (grep across the last 400 lines returned 0 matches).
+- **Unchanged from Round 2:** `GEMINI_API_KEY` is a backend-only Railway service variable, never in the image or
+  frontend bundle; `.env` files stay git-ignored.

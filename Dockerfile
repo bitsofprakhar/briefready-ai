@@ -30,19 +30,26 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY backend/requirements.txt ./
+COPY backend/requirements.txt backend/alembic.ini ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app
+COPY backend/entrypoint.sh ./entrypoint.sh
 COPY --from=frontend-build /web/dist ./frontend_dist
 
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
-USER appuser
+RUN chmod +x ./entrypoint.sh && mkdir -p /app/data && \
+    useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+# The entrypoint starts as root only to fix ownership of a root-owned mounted volume
+# (Railway mounts volumes as root), then drops to the unprivileged appuser (uid 10001)
+# before running migrations and uvicorn. No application code runs as root.
+# USER appuser  (privilege drop happens inside entrypoint.sh)
 
 # Railway injects PORT; bind to it dynamically (fallback 8000 for local runs).
 ENV PORT=8000
 EXPOSE 8000
 
-# Single worker: the in-memory rate limiter and stateless design assume one process.
-# --proxy-headers trusts Railway's edge proxy for the real client IP (rate limiting).
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=* --no-access-log"]
+# Single worker: the in-memory rate limiters and DB-tracked jobs assume one process.
+# The entrypoint runs Alembic migrations (with retries for a sleeping database) before starting uvicorn.
+# Default DATABASE_URL is SQLite under /app/data (attach a Railway volume there to persist it),
+# or set DATABASE_URL to a PostgreSQL connection string.
+CMD ["sh", "./entrypoint.sh"]

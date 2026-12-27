@@ -290,3 +290,181 @@ What was verified on the public URL:
 - Logs contain structured metadata only (no client text, PII or secrets); the public JS bundle contains no API key.
 - Local regression after deployment changes: backend **161 deterministic tests passed** (165 with live Gemini), ruff clean, frontend
   **27 tests passed**, typecheck/lint/build clean.
+
+---
+
+# Round 3 testing (actual results, 2026-12-27)
+
+Environment: Windows 11, Python 3.12.6, Node 26.2, Chrome (Playwright via `scripts/.shotdeps`), real
+`GEMINI_API_KEY` in `backend/.env` (never printed).
+
+## Summary
+
+| Check | Command | Actual result |
+| --- | --- | --- |
+| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **223 passed** |
+| Backend live Gemini tests | `cd backend && .venv/Scripts/python -m pytest tests/test_live_gemini.py` | **4 passed** |
+| Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
+| Frontend tests | `cd frontend && npm test` | **40 passed** in 5 files (39 at first; +1 legacy-highlight regression test after production testing) |
+| Frontend typecheck / lint / build | `npm run typecheck && npm run lint && npm run build` | clean / clean / built |
+| Alembic migration | `alembic upgrade head` + `alembic check` | upgrade applied; "No new upgrade operations detected" |
+| Container entrypoint | `sh backend/entrypoint.sh` with a fresh SQLite file | migration ran, 17 tables + `alembic_version`, `/api/health` `db_ok: true` |
+| Semantic evaluation | `scripts/evaluate_semantic.py` | baseline vs hybrid, see [EVALUATION.md](EVALUATION.md) — held-out: accuracy 0.667 → 0.900, contradiction F1 0.00 → 0.909 |
+| Two-session browser E2E (local server, real Gemini) | `node scripts/e2e_clarification.mjs http://127.0.0.1:8011` | **23/23 passed** |
+| Round 3 API verification (local server, real Gemini) | `python scripts/verify_round3_production.py http://127.0.0.1:8011` | **20/20 passed** |
+| Live multimodal smoke (real Gemini) | PDF, screenshot OCR, DOCX, transcript | all completed; provenance verified |
+
+## New backend tests
+
+### `tests/test_projects_api.py` (23 tests) — persistence, ownership, events, brief versions, multimodal
+
+- Project creation runs the initial analysis and persists requirements, evidence rows, questions and a brief
+  version; the state survives a **new app instance on the same database** (restart persistence).
+- Owner key required (`401`), wrong key / non-owned project → `404`, list/recover by key, rotation invalidates the
+  old key, deletion removes the project.
+- Empty / short / oversized input rejected (`422` / `413`).
+- Failed analysis is recorded with a safe error and can be retried; interrupted jobs are marked `interrupted` on
+  startup and queued jobs resume.
+- Manual brief edits create a version; a stale `base_version_id` returns `409 version_conflict`; regeneration
+  after a manual edit creates a `pending_review` version instead of overwriting; applying it makes it current.
+- SSE: event replay (`analysis_started`, `stage_completed`, `analysis_completed`, `brief_version_created`),
+  resume with `Last-Event-ID` returns nothing new, pruned cursor returns `sync_required`, owner key required,
+  no client text in event payloads.
+- Uploads: PDF page provenance (`page_number`, `location_label`, exact offsets), DOCX paragraphs + table rows,
+  screenshot OCR with `coordinates_available: false` and `image_ref`, image without OCR rejected
+  (`ocr_unavailable`), transcript speaker turns, add/remove sources + re-analysis, upload security rejections
+  (`file_type_unsupported`, `file_too_large`, `file_corrupt`, `scanned_pdf_unsupported`), document prompt
+  injection screened and never confirmed, cross-source contradiction between pasted text and a PDF, `/changes`.
+
+### `tests/test_clarification_flow.py` (16 tests) — rounds, links, answers, resolution, idempotency
+
+- Share link returns only selected questions and no owner data/request text; stored hashed.
+- Round requires valid questions and owner; invalid/expired/revoked/closed links rejected with the right codes;
+  rotation revokes the old token; client token cannot access owner endpoints; share-token rate limit.
+- Partial answers persist as a `clarification_answer` source, trigger revalidation (v2), resolve an addressed
+  missing-decision question, keep unanswered questions `shared`, regenerate the brief, and keep the original request.
+- An answered question does **not** auto-resolve: a vague answer stays `needs_further_clarification`; a
+  contradiction resolves only when the answer decides the conflict (and the original conflicting statements are
+  superseded); an answer that does not choose a side leaves it flagged.
+- Multiple rounds: round 1 answer history is kept; round 2 re-asks unresolved questions; round-2 answers resolve
+  them; revised answers supersede the previous answer source while both revisions remain queryable.
+- Duplicate submission with the same `Idempotency-Key` returns the stored response and does not queue a second
+  job; same key with different payload → `409 idempotency_conflict`.
+- Answer validation: empty, whitespace, wrong question, too long, malformed body.
+- Manual brief edit is protected when a client answer regenerates the brief (`pending_review`).
+
+### `tests/test_semantic_and_documents.py` (23 tests) — semantic baseline, verifier integration, document processing
+
+- Deterministic baseline: entailment on paraphrase, polarity contradiction, unsupported interpretation, optional
+  wording, partial support; optional cue detection.
+- Integration with a fake verifier: downgrade-only (never upgrades an unclear item), optional wording never
+  confirmed, AI contradictions require verified quotes and are deduplicated, verifier failure degrades gracefully,
+  resolved statements supersede rule contradictions.
+- Structured JSON parsing; unconfigured verifier.
+- PDF page segments/offsets, non-PDF/corrupt rejection, scanned PDF without OCR → clear error; DOCX
+  paragraphs/table rows, zip-bomb rejection, corrupt file; image OCR metadata (no coordinates), bad magic, OCR
+  disabled; transcript speakers/turns; upload dispatch + limits; unique masking placeholders across sources.
+
+## Updated existing tests
+
+- `tests/conftest.py`: `settings` uses an in-memory SQLite database; `FakeExtractor.extract_sources` records
+  sources; new `file_settings` fixture (temporary SQLite file) for persistence tests.
+- `frontend/src/test/App.test.tsx`: the 6 Round 2 tests now run against the legacy stateless flow at `/?legacy=1`
+  (the default UI is project-backed). All 6 still pass unchanged in behaviour.
+
+## New frontend tests (`src/test/ProjectFlow.test.tsx`, 13 tests)
+
+- Home creates a project from pasted text, stores the owner key, opens `/projects/:id` with real highlight
+  offsets, shows version + live connection state, opens the SSE stream with the owner key.
+- Blocker/high questions are pre-selected; Share with client creates a round and shows the link once.
+- A live `analysis_completed` event refreshes the project to v2 without a reload.
+- Reloading a project URL recovers state from the server; a missing owner key shows a recoverable not-found state.
+- Brief editor saves a new version with `base_version_id` and shows version history; a pending regenerated brief
+  is shown and can be applied.
+- Client page: shared questions, progress, partial submission with `Idempotency-Key`, no owner key stored;
+  expired, revoked and invalid link states.
+- Legacy single-source response without a `sources` list still highlights spans tagged `source_id="src_0"`
+  (regression test added after production testing found zero highlights in the legacy flow).
+
+## Browser end-to-end (two independent sessions, real Gemini)
+
+`node scripts/e2e_clarification.mjs http://127.0.0.1:8011` — **23/23 checks passed**:
+
+1. Freelancer: sample → live analysis → project URL → confirmed scope + Decision centre → live connection badge.
+2. Freelancer: full page reload recovers the project from the server.
+3. Freelancer: blocker/high questions pre-selected → Share with client → `/c/<token>` link created → round 1 shown.
+4. Client (separate browser context, 390×844 mobile): link opens without login, project title and questions shown,
+   no owner controls, no owner key in localStorage, no horizontal overflow.
+5. Client: progress updates while typing; partial answer (first question only) submitted with confirmation.
+6. Freelancer (no refresh): live notice appears, analysis version advances to v2, the round status strip updates to
+   `Resolved`, the answer text and resolution explanation are visible, brief version history shows a regenerated v2.
+7. Freelancer revokes the link → client reload shows the clear “withdrawn” state.
+8. No uncaught page errors in either session.
+
+`python scripts/verify_round3_production.py http://127.0.0.1:8011` — **20/20 checks passed** (health/db/semantic,
+project create, analysis, contradiction + semantic explanations, auth 401/404, round + link, client view scoping,
+invalid link, answer accepted, idempotent duplicate, revalidation v2, resolution, answer source, regenerated brief,
+revocation 410, project deletion).
+
+## Live multimodal smoke (real Gemini, 2026-12-27)
+
+- **PDF (2 pages):** 4 confirmed + 1 unclear requirements with `source_kind=pdf`, `source_label=salon-brief.pdf`,
+  `location_label=Page 1` / `Page 2`, `page_number`; budget `Rs 40,000`; deadline `by 15 March 2026` → `2026-03-15`;
+  semantic checks from both `rules` and `ai`.
+- **Screenshot (PNG):** Gemini vision OCR extracted “Wireframe: Home page”; the image source was analysed together
+  with the pasted text; `ocr_used: true`, no coordinates.
+- **DOCX + transcript:** DOCX paragraph and table-row requirements confirmed with `Paragraph 1`, `Table row 2`,
+  `Table row 3`; the transcript requirement carried `speaker: Priya (Client)` and `Priya (Client) — turn 2`.
+- **Clarification loop:** contradiction + budget question shared → client answered → revalidation v2 → the
+  contradiction was resolved and no contradiction remained; budget became `Rs 50,000`; brief v2 regenerated.
+
+## Known testing gaps (Round 3)
+
+- No automated CI; the browser E2E and production verification scripts are run manually.
+- Docker Desktop was not running on this machine, so the container image itself was not rebuilt; the same
+  entrypoint script (`backend/entrypoint.sh`) was executed directly with a fresh SQLite file and passed.
+- The semantic evaluation dataset is small (30 dev + 30 held-out) and curated for this project; Gemini verdicts are
+  non-deterministic, so live re-runs can differ slightly from the cached numbers.
+- SSE reconnect/polling fallback is unit-tested with mocked streams and exercised by the browser E2E (live badge,
+  no-refresh update, refresh recovery); a full offline/online network toggle was not automated.
+- Concurrent answer submissions from two clients at the same instant are covered by unique constraints and the
+  idempotency tests, not by a load test.
+
+
+## Production verification (2026-12-27, public URL, no mocks)
+
+Target: **https://briefready-ai-production.up.railway.app** — Round 3 build `12612908`, volume
+`briefready-ai-volume` at `/app/data`, `DATABASE_URL=sqlite:////app/data/briefready.db`, real Gemini key.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Health | `GET /api/health` | `status: ok`, `version: 3.0.0`, `ai_configured: true`, `db_ok: true`, `semantic_enabled: true`, `ocr_enabled: true` |
+| Migrations at start | `railway logs` | `Running upgrade -> bb3f1984a4a1, round3 initial schema`, then `Application startup complete` (as non-root `appuser` after privilege drop) |
+| Round 3 API verification | `python scripts/verify_round3_production.py <url>` | **20/20 passed** |
+| Two-session browser E2E | `node scripts/e2e_clarification.mjs <url>` | **23/23 passed** |
+| Round 2 API verification | `python scripts/verify_production.py <url>` | **65/65 passed** |
+| Round 2 legacy browser E2E (`/?legacy=1`) | `node scripts/e2e_live.mjs <url>` | **27/27 passed** |
+| Mobile + desktop fresh sessions | `node scripts/e2e_public_responsive.mjs <url>` | **16/16 passed** |
+| Persistence across service restart | create project + link → `railway redeploy` → `GET` project/brief/link/rounds | project, analysis v1 (4 confirmed), brief version, active client link and round all survived; cleanup delete OK |
+| Duplicate submission (production) | same `Idempotency-Key` twice | second call `200 created: false`; one revalidation job |
+| Revoked link (production) | revoke → `GET /api/client/<token>` | `410 link_revoked` |
+| Real-time (production) | browser E2E | live notice appeared without refresh; round status updated; analysis v2; brief v2 regenerated |
+| Multimodal (production, real Gemini) | PDF, PNG screenshot OCR, DOCX + transcript via `POST /api/projects` | all completed; provenance: `pdf salon-brief.pdf Page 1/2`, `image Screenshot: wireframe.png` (OCR, no coordinates), `docx notes.docx Paragraph 1 / Table row 2/3`, transcript speaker turns |
+| Security headers (production) | `curl -sI <url>/` | CSP, COOP `same-origin`, HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; HTTP → HTTPS 301 |
+| Logs | `railway logs` grep for keys/tokens/answers | 0 matches |
+| Semantic evaluation (re-run, cached verdicts) | `scripts/evaluate_semantic.py --split both --system hybrid` | identical to `docs/EVALUATION.md` (held-out accuracy 0.667 → 0.900; contradiction F1 0.000 → 0.909) |
+
+Production defects found and fixed during verification:
+
+1. **Volume ownership** — the Railway volume is mounted root-owned while the image runs as `appuser` (uid 10001),
+   so migrations failed with `sqlite3.OperationalError: unable to open database file` and `/api/health` reported
+   `degraded` / `db_ok: false`. Fix: `backend/entrypoint.sh` starts as root, `chown`s `/app/data` to `appuser` only
+   when needed, then drops privileges with `setpriv --reuid=10001 --regid=10001` before Alembic and uvicorn
+   (Dockerfiles no longer set `USER appuser`; no application code runs as root). Redeployed → migrations succeeded.
+2. **Legacy single-source highlights** — in the stateless `/?legacy=1` flow the response has no `sources` list but
+   spans carry `source_id="src_0"`, so the evidence viewer showed zero highlights. Fix: `EvidenceViewer` treats all
+   spans as belonging to the original request when the response has no source list; regression test added
+   (`ProjectFlow.test.tsx`); `e2e_live.mjs` 27/27 after redeploy.
+
+Local regression re-run after these fixes: backend 223 deterministic + 4 live passed, Ruff clean, frontend 40 passed,
+typecheck/lint/build clean.

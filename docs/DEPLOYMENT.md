@@ -193,3 +193,115 @@ curl http://localhost/api/health
 
 `SITE_ADDRESS` in `.env` controls Caddy: `http://localhost` for local verification or a real hostname for
 automatic Let's Encrypt HTTPS. The single-service Railway image does not use Caddy or `SITE_ADDRESS`.
+
+---
+
+# Round 3 deployment update — persistence, migrations, rollback
+
+> **Status on 2026-12-27 (deployed):** Option A was approved and executed. Volume `briefready-ai-volume`
+> (500 MB) is attached at `/app/data` to the existing service; `DATABASE_URL=sqlite:////app/data/briefready.db`,
+> `PUBLIC_BASE_URL=https://briefready-ai-production.up.railway.app`, `SEMANTIC_VERIFICATION_ENABLED=true`,
+> `OCR_ENABLED=true`. Deployed with `railway up` (deployment `12612908` SUCCESS); migrations ran at start
+> (`Running upgrade -> bb3f1984a4a1`); health `status: ok`, `version: 3.0.0`, `db_ok: true`. No new service, no plan
+> change, same public domain. Production verification: `verify_round3_production.py` 20/20,
+> `e2e_clarification.mjs` 23/23, `verify_production.py` 65/65, `e2e_live.mjs` 27/27, `e2e_public_responsive.mjs`
+> 16/16, persistence across a `railway redeploy` verified. Usage after deployment and tests: **$0.0070**
+> (estimated $0.0133), soft limit $5. See `docs/TESTING.md` “Production verification” for the full list and the two
+> production defects fixed during the deploy (volume ownership; legacy single-source highlights).
+
+## R3.1 What changed in the image
+
+- `Dockerfile` (root, Railway single service): installs the new dependencies, copies `alembic.ini` and
+  `backend/entrypoint.sh`, creates `/app/data`, and starts the container with `sh ./entrypoint.sh`.
+- `backend/entrypoint.sh`: starts as root **only** to make the mounted data directory writable by `appuser`
+  (uid 10001; Railway mounts volumes root-owned — without this, SQLite fails with “unable to open database file”),
+  then drops privileges with `setpriv --reuid=10001 --regid=10001 --clear-groups` (fallback `su appuser`) and runs
+  `python -m alembic upgrade head` with up to 10 attempts (2 s apart), then `exec uvicorn ... --port ${PORT:-8000}`.
+  If migrations still fail, the app starts anyway and `/api/health` reports `db_ok: false` instead of crash-looping.
+  The Dockerfiles no longer set `USER appuser`; no application code runs as root.
+- `backend/Dockerfile` (local Compose): same entrypoint.
+- `docker-compose.yml`: adds `DATABASE_URL` (default `sqlite:////app/data/briefready.db`), `SEMANTIC_VERIFICATION_ENABLED`,
+  `OCR_ENABLED` and the named volume `briefready_data` mounted at `/app/data`.
+- `railway.toml`: still `DOCKERFILE` builder, `/api/health` healthcheck, 1 replica. The Railway CLI warns that
+  Config as Code is deprecated and existing files work until **2027-01-01** — verify the settings still apply
+  after that date or migrate to `.railway/railway.ts` / the dashboard.
+
+## R3.2 Persistence options on Railway (choose before deploying)
+
+| Option | What to do | Extra services | Estimated cost / constraints |
+| --- | --- | --- | --- |
+| **A. SQLite on a Railway volume attached to the existing service** (recommended first step) | Attach a volume mounted at `/app/data` to service `briefready-ai`; keep `DATABASE_URL=sqlite:////app/data/briefready.db` (default). | None (volume only) | Volume storage is billed per GB (well under $1/month at this size); app usage unchanged from Round 2 ($0.0058 in the current period). Fits the Free plan's single project/service; no card. Single writer — matches the 1-replica deployment. |
+| **B. Railway managed PostgreSQL** | Provision a PostgreSQL service in the same project and set `DATABASE_URL=postgresql+psycopg://...` on `briefready-ai` (use the internal connection URL). | Second service + its volume | Adds ~0.15–0.3 GB RAM and a little CPU/storage; estimated $0.10–$1.70/month depending on sleep — within the $5 monthly free allowance, no card. Verify the Free plan allows the database service before creating it. |
+| C. No volume | Deploy as-is | None | **Not recommended:** the SQLite file lives in the container filesystem and is lost on every redeploy/restart. |
+
+Both A and B work with the same code and migrations; switching later is a `DATABASE_URL` change plus a fresh
+analysis of existing projects (there is no automatic data migration from SQLite to PostgreSQL).
+
+### How to attach a volume (option A) — exact steps
+
+```bash
+# From the repository root (CLI linked to project briefready-ai / service briefready-ai)
+# Railway's CLI syntax varies between versions; check `railway volume --help` / `railway volume add --help`.
+railway volume add --mount-path /app/data --service briefready-ai   # or via the dashboard: service → Settings → Volumes
+railway volume list                       # confirm the volume is mounted at /app/data
+MSYS_NO_PATHCONV=1 railway variable set DATABASE_URL=sqlite:////app/data/briefready.db --service briefready-ai
+# PUBLIC_BASE_URL is optional (links are derived from the request host when empty)
+```
+
+Then deploy with `railway up --detach`. The entrypoint runs `alembic upgrade head` against the volume on first
+start. Verify persistence: create a project, run `railway redeploy`, reload the project URL — it must still open.
+If the volume is attached at a different mount path, change `DATABASE_URL` to that path.
+
+## R3.3 Variables to set on the Railway service
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | `sqlite:////app/data/briefready.db` (option A) or the PostgreSQL URL (option B) |
+| `PUBLIC_BASE_URL` | `https://briefready-ai-production.up.railway.app` (used to build client links; optional — derived from the request host when empty) |
+| `SEMANTIC_VERIFICATION_ENABLED` | `true` |
+| `OCR_ENABLED` | `true` |
+| `MAX_UPLOAD_BYTES`, `MAX_FILES_PER_PROJECT`, `MAX_SOURCES_TOTAL_CHARS` | defaults (10 MB, 5, 40,000) or tighter for the Free plan |
+| `SEMANTIC_MAX_CHECKS` | `20` (lower it to cut Gemini quota use) |
+| `CLIENT_RATE_LIMIT_PER_MINUTE`, `CLIENT_SUBMIT_RATE_LIMIT_PER_MINUTE`, `UPLOAD_RATE_LIMIT_PER_MINUTE` | defaults (60, 10, 10) |
+| Existing Round 2 variables | unchanged (`GEMINI_API_KEY` secret, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `APP_ENV=production`, `FRONTEND_DIST_DIR=/app/frontend_dist`, …) |
+
+Never print or commit the key. Use `MSYS_NO_PATHCONV=1` in Git Bash when setting paths like `/app/data`.
+
+## R3.4 Deploy procedure (after approval)
+
+```bash
+# 0. Backup: option A — copy the existing DB file from the volume before redeploying (if any);
+#    option B — pg_dump. There is no data yet on the current stateless deployment.
+# 1. Build the image locally (optional sanity check): docker build -t briefready-r3 .
+# 2. Deploy from the repository root (linked to project briefready-ai / service briefready-ai)
+railway up --detach --message "Round 3: persistent projects, client clarification, semantic verification, multimodal sources"
+railway deployment list            # wait for SUCCESS
+railway logs -n 80                 # expect: "Running upgrade  -> bb3f1984a4a1" then "Application startup complete"
+# 3. Verify
+curl -s https://briefready-ai-production.up.railway.app/api/health
+#    expect status=ok, version=3.0.0, ai_configured=true, db_ok=true, semantic_enabled=true, ocr_enabled=true
+python scripts/verify_round3_production.py https://briefready-ai-production.up.railway.app
+node scripts/e2e_clarification.mjs https://briefready-ai-production.up.railway.app
+python scripts/verify_production.py https://briefready-ai-production.up.railway.app   # Round 2 checks still pass
+```
+
+### Rollback plan
+
+1. **App rollback:** `railway rollback` / redeploy the previous deployment id from `railway deployment list`.
+   Migrations are additive (new tables only); the Round 2 image ignores them and keeps working.
+2. **Migration rollback (only if needed):** `railway run alembic downgrade -1` drops the Round 3 tables (data in
+   them is lost) — take a backup first.
+3. **Data backup:** option A — copy `/app/data/briefready.db` from the volume; option B — `pg_dump`.
+4. **Stop the new features without rollback:** set `SEMANTIC_VERIFICATION_ENABLED=false` / `OCR_ENABLED=false`;
+   the legacy `/api/analyze` endpoint stays available at all times.
+
+## R3.5 Post-deploy checks specific to Round 3
+
+- `/api/health` → `db_ok: true`, `version: "3.0.0"`.
+- Create a project on the public URL, refresh, confirm it is still there (volume/DB persistence).
+- Share a link, open it in a separate browser (no login), answer, confirm the freelancer page updates without a
+  refresh (SSE through the Railway edge; `X-Accel-Buffering: no` and `Cache-Control: no-cache` are set).
+- Upload a PDF and a screenshot on the public URL; confirm provenance and OCR.
+- Check `railway logs` for the absence of request text, answers, tokens and keys.
+- Watch `railway usage` for the first hours after enabling uploads/OCR/semantic checks; keep within the $5 free
+  allowance.
