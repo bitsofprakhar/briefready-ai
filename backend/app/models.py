@@ -43,7 +43,9 @@ class Project(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     title: Mapped[str] = mapped_column(String(200), default="Untitled project")
     project_type: Mapped[str] = mapped_column(String(40), default="general_software")
-    owner_key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    # One browser owner key owns many projects (the browser sends the same bearer key on every
+    # POST /api/projects), so the hash is indexed for lookups but is NOT unique.
+    owner_key_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     current_analysis_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     current_brief_version_id: Mapped[str | None] = mapped_column(String(32), nullable=True)

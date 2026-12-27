@@ -16,6 +16,7 @@ from collections.abc import AsyncGenerator
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -27,6 +28,7 @@ from app.services.document_processor import extract_from_upload, extract_plain_t
 from app.services.input_processor import process_input
 from app.utils.errors import (
     AppError,
+    DatabaseUnavailableError,
     InputValidationError,
     ProjectNotFoundError,
     TooManyFilesError,
@@ -43,14 +45,33 @@ def _error_response(exc: AppError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"error": detail.model_dump()}, headers=headers)
 
 
+def _error_detail(exc: Exception) -> str:
+    """Safe, parameter-free detail for logs (never includes SQL bind values or credentials)."""
+    orig = getattr(exc, "orig", None)
+    if orig is None:
+        return ""
+    # Driver-level message only (e.g. "UNIQUE constraint failed: projects.owner_key_hash");
+    # the SQLAlchemy wrapper's str() would also include bound parameters (client text).
+    return str(orig).splitlines()[0][:240]
+
+
 def _db_unavailable(exc: Exception) -> AppError:
-    log_event("database_error", error=type(exc).__name__)
-    err = AppError(
-        "The project database is temporarily unavailable. Your request was not saved — please retry.",
-        status_code=503,
+    """Map database failures to a retryable 503; real bugs stay a non-retryable 500.
+
+    Only SQLAlchemy errors mean the database is unavailable. Wrapping every exception as
+    "database temporarily unavailable" previously hid an integrity bug behind a misleading
+    503 and a disabled Retry button.
+    """
+    if isinstance(exc, SQLAlchemyError):
+        log_event("database_error", error=type(exc).__name__, detail=_error_detail(exc))
+        return DatabaseUnavailableError(
+            "The project database is temporarily unavailable. Your request was not saved — please retry."
+        )
+    log_event("unexpected_error", error=type(exc).__name__)
+    return AppError(
+        "Something went wrong on our side. Your request was not saved — please try again.",
+        status_code=500,
     )
-    err.__cause__ = exc
-    return err
 
 
 # =========================================================================== owner routes

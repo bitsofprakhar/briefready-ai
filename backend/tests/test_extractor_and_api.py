@@ -301,6 +301,15 @@ def test_health_ok(settings):
     assert body["model"] == "gemini-2.5-flash"
 
 
+def test_default_gemini_model_is_available_to_new_keys():
+    """New Gemini keys get 404 for gemini-2.5-flash; the built-in default must be a usable model."""
+    from app.config import Settings
+
+    s = Settings(_env_file=None, GEMINI_API_KEY="k")
+    assert s.gemini_model == "gemini-3.5-flash-lite"
+    assert Settings(_env_file=None, GEMINI_MODEL="  ").gemini_model == "gemini-3.5-flash-lite"
+
+
 def test_health_degraded_without_key(settings):
     settings.gemini_api_key = ""
     app = create_app(settings=settings)

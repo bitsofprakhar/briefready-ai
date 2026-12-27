@@ -147,7 +147,9 @@ def create_app(
 
     @app.exception_handler(SQLAlchemyError)
     async def db_error_handler(request: Request, exc: SQLAlchemyError):  # type: ignore[no-untyped-def]
-        log_event("database_error", error=type(exc).__name__, path=request.url.path)
+        orig = getattr(exc, "orig", None)
+        detail_text = str(orig).splitlines()[0][:240] if orig is not None else ""
+        log_event("database_error", error=type(exc).__name__, path=request.url.path, detail=detail_text)
         detail = ErrorDetail(
             code="database_unavailable",
             message="The project database is temporarily unavailable. Please retry.",

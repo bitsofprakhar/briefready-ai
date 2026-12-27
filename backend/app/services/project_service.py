@@ -90,10 +90,20 @@ def list_owned_projects(db: Session, owner_key: str) -> list[Project]:
 
 
 def rotate_owner_key(db: Session, project: Project) -> str:
+    """Replace the owner's recovery code for every project that shares the current key.
+
+    A browser's owner key is shared by all projects created from that browser. Rotating only
+    one project would silently lock those other projects out of the browser's new key, so the
+    old key stops working everywhere it was used and the new key inherits all of them.
+    """
     new_key = generate_secret_token()
-    project.owner_key_hash = hash_token(new_key)
-    project.version += 1
-    project.updated_at = utcnow()
+    old_hash = project.owner_key_hash
+    new_hash = hash_token(new_key)
+    now = utcnow()
+    for owned in db.scalars(select(Project).where(Project.owner_key_hash == old_hash)):
+        owned.owner_key_hash = new_hash
+        owned.version += 1
+        owned.updated_at = now
     db.flush()
     return new_key
 

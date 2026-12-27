@@ -235,6 +235,41 @@ def test_semantic_verifier_not_configured_raises():
     assert verifier.is_configured() is False
 
 
+@pytest.mark.asyncio
+async def test_semantic_verifier_skips_models_this_key_cannot_use(monkeypatch):
+    """A model that returns 404 for the configured key (e.g. gemini-2.5-flash for new keys)
+    is skipped immediately and the fallback model's verdict is used."""
+    from app.services.input_processor import process_source
+
+    async def _no_sleep(_):
+        return None
+
+    monkeypatch.setattr("asyncio.sleep", _no_sleep)
+    settings = _settings(GEMINI_MODEL="retired-model", GEMINI_FALLBACK_MODELS="working-model")
+    seen: list[str] = []
+
+    class _NotFound(Exception):
+        code = 404
+
+    class _Models:
+        def generate_content(self, **kwargs):
+            seen.append(kwargs["model"])
+            if kwargs["model"] == "retired-model":
+                raise _NotFound("404 NOT_FOUND: model is no longer available")
+            return type("R", (), {"text": '{"checks":[],"contradictions":[]}'})()
+
+    verifier = SemanticVerifier(settings, client_factory=lambda s: type("C", (), {"models": _Models()})())
+    req = type("Req", (), {
+        "id": "R1", "title": "Contact form", "description": "Visitors send a message",
+        "source_quote": "We need a contact form on the website", "quote_status": "verified", "source_id": "S1",
+    })()
+    src = process_source("S1", "text", "Client request", "We need a contact form on the website", settings, min_chars=1)
+    checks, contradictions, model = await verifier.verify([req], [src])
+    assert model == "working-model"
+    assert checks == {} and contradictions == []
+    assert seen == ["retired-model", "working-model"]
+
+
 # --------------------------------------------------------------------------- document processing
 
 def test_pdf_extraction_page_segments_and_offsets():

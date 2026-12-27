@@ -124,6 +124,138 @@ def test_owner_key_rotation_invalidates_old_key(file_settings):
     assert client.get(f"/api/projects/{pid}", headers={"Authorization": f"Bearer {new_key}"}).status_code == 200
 
 
+def test_same_browser_owner_key_can_create_multiple_projects(file_settings):
+    """Regression: the browser sends its stored owner key on every create, so a second project
+    from the same browser must not hit UNIQUE(projects.owner_key_hash) (production 503)."""
+    client = TestClient(_app(file_settings))
+    first = _create(client)
+    owner = first["owner_key"]
+    auth = {"Authorization": f"Bearer {owner}"}
+
+    r = client.post("/api/projects", json={"text": BAKERY_TEXT}, headers=auth)
+    assert r.status_code == 200, r.text
+    second = r.json()
+    assert second["project"]["id"] != first["project"]["id"]
+    assert second["owner_key"] == owner
+
+    listed = client.get("/api/projects", headers=auth).json()["projects"]
+    assert {p["id"] for p in listed} == {first["project"]["id"], second["project"]["id"]}
+    # Both projects (and their analyses) are independently accessible and persisted.
+    for state in (first, second):
+        reloaded = client.get(f"/api/projects/{state['project']['id']}", headers=auth).json()
+        assert reloaded["project"]["id"] == state["project"]["id"]
+        assert reloaded["analysis_status"] == "completed"
+
+
+def test_rotating_a_shared_owner_key_keeps_every_project_accessible(file_settings):
+    client = TestClient(_app(file_settings))
+    first = _create(client)
+    owner = first["owner_key"]
+    second = client.post("/api/projects", json={"text": BAKERY_TEXT}, headers={"Authorization": f"Bearer {owner}"}).json()
+    ids = {first["project"]["id"], second["project"]["id"]}
+
+    r = client.post(f"/api/projects/{first['project']['id']}/owner-key/rotate", headers={"Authorization": f"Bearer {owner}"})
+    assert r.status_code == 200
+    new_key = r.json()["owner_key"]
+    assert new_key != owner
+    # The old key stops working everywhere; the new key opens all projects that shared it.
+    assert client.get("/api/projects", headers={"Authorization": f"Bearer {owner}"}).json() == {"projects": []}
+    assert {p["id"] for p in client.get("/api/projects", headers={"Authorization": f"Bearer {new_key}"}).json()["projects"]} == ids
+    for pid in ids:
+        assert client.get(f"/api/projects/{pid}", headers={"Authorization": f"Bearer {owner}"}).status_code == 404
+        assert client.get(f"/api/projects/{pid}", headers={"Authorization": f"Bearer {new_key}"}).status_code == 200
+
+
+def test_create_project_reports_unexpected_errors_as_500_not_database_unavailable(file_settings, monkeypatch):
+    """A non-database bug must not be disguised as a retryable 503 database outage."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.services import project_service as svc
+
+    app = _app(file_settings)
+    client = TestClient(app)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("programming bug with internal details")
+
+    monkeypatch.setattr(svc, "create_analysis", boom)
+    r = client.post("/api/projects", json={"text": BAKERY_TEXT})
+    assert r.status_code == 500
+    body = r.json()
+    assert body["error"]["code"] == "internal_error"
+    assert body["error"]["retryable"] is False
+    assert "bug with internal details" not in r.text
+
+    monkeypatch.undo()
+    monkeypatch.setattr(svc, "create_analysis", lambda *a, **k: (_ for _ in ()).throw(
+        OperationalError("INSERT INTO projects", {}, Exception("database is locked"))
+    ))
+    r2 = client.post("/api/projects", json={"text": BAKERY_TEXT})
+    assert r2.status_code == 503
+    assert r2.json()["error"]["code"] == "database_unavailable"
+    assert r2.json()["error"]["retryable"] is True
+    assert "database is locked" not in r2.text
+    assert "INSERT INTO" not in r2.text
+
+
+def test_owner_key_index_migration_removes_uniqueness_without_losing_data(tmp_path):
+    """Upgrade a database created by the original (unique-index) schema and keep every row."""
+    import os
+    import sqlite3
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.services import project_service as svc
+
+    db_path = tmp_path / "migrate.db"
+    con = sqlite3.connect(db_path)
+    con.executescript(
+        """
+        CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY);
+        INSERT INTO alembic_version VALUES ('bb3f1984a4a1');
+        CREATE TABLE projects (
+            id VARCHAR(32) NOT NULL PRIMARY KEY, title VARCHAR(200) NOT NULL, project_type VARCHAR(40) NOT NULL,
+            owner_key_hash VARCHAR(64) NOT NULL, version INTEGER NOT NULL, current_analysis_id VARCHAR(32),
+            current_brief_version_id VARCHAR(32), created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, deleted_at DATETIME
+        );
+        CREATE UNIQUE INDEX ix_projects_owner_key_hash ON projects (owner_key_hash);
+        """
+    )
+    con.execute(
+        "INSERT INTO projects VALUES ('p1','Existing','general_software',?,1,NULL,NULL,'2026-12-27','2026-12-27',NULL)",
+        (svc.hash_token("owner-1"),),
+    )
+    con.commit()
+    con.close()
+
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    old = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
+    try:
+        command.upgrade(cfg, "head")
+    finally:
+        if old is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = old
+
+    con = sqlite3.connect(db_path)
+    index_sql = {name: sql for name, sql in con.execute("SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='projects'")}
+    assert "UNIQUE" not in (index_sql.get("ix_projects_owner_key_hash") or "").upper()
+    assert con.execute("SELECT id, title, owner_key_hash FROM projects").fetchall() == [("p1", "Existing", svc.hash_token("owner-1"))]
+    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "5d21713ab3f8"
+    # The same owner key can now own a second project (previously UNIQUE constraint failed).
+    con.execute(
+        "INSERT INTO projects VALUES ('p2','Second','general_software',?,1,NULL,NULL,'2026-12-28','2026-12-28',NULL)",
+        (svc.hash_token("owner-1"),),
+    )
+    con.commit()
+    assert con.execute("SELECT COUNT(*) FROM projects WHERE owner_key_hash = ?", (svc.hash_token("owner-1"),)).fetchone()[0] == 2
+    con.close()
+
+
 def test_recover_and_delete_project(file_settings):
     client = TestClient(_app(file_settings))
     state = _create(client)

@@ -51,7 +51,7 @@ Public user ── HTTPS (443) ──► Railway edge (TLS, *.up.railway.app)
 | Variable | Value |
 | --- | --- |
 | `GEMINI_API_KEY` | *(secret — set from the local `.env`, never committed)* |
-| `GEMINI_MODEL` | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite` |
 | `MAX_INPUT_CHARS` | `12000` |
 | `GEMINI_TIMEOUT_SECONDS` | `45` |

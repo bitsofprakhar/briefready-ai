@@ -197,7 +197,8 @@ Behind Caddy the client IP is taken from `X-Forwarded-For`.
 # Round 3 API additions
 
 Base: same origin. Owner-scoped endpoints require `Authorization: Bearer <owner_key>` (returned once by
-`POST /api/projects`). Unknown or non-owned projects return `404 project_not_found`. Public client endpoints
+`POST /api/projects`; the browser reuses it on later creates, so one owner key can own many projects). Unknown
+or non-owned projects return `404 project_not_found`. Public client endpoints
 are token-scoped and never accept the owner key. All responses carry `Cache-Control: no-store`; errors use the
 same `{"error": {code, message, retryable, details}}` shape.
 
@@ -261,7 +262,7 @@ Question statuses: `pending` (not shared), `shared`, `answered`, `under_review`,
 | `GET /api/projects` | `{ projects: [{id, title, project_type, status, updated_at, created_at, source_count, confirmed_count, question_count}] }` for the owner key. |
 | `POST /api/projects/recover` | Bearer = recovery code → `{ projects: [...] }` or `404 project_not_found`. |
 | `DELETE /api/projects/{id}` | `{ deleted: true }` — removes all project data (cascade). |
-| `POST /api/projects/{id}/owner-key/rotate` | `{ owner_key }` (new key; old key stops working). |
+| `POST /api/projects/{id}/owner-key/rotate` | `{ owner_key }` (new key; old key stops working; applies to every project that shared the key). |
 | `POST /api/projects/{id}/sources` | JSON `{text}` or multipart `text` + `files` → `{ sources: [...] }`. |
 | `DELETE /api/projects/{id}/sources/{source_id}` | `{ removed: true }` (soft-removes; excluded from analysis). |
 | `POST /api/projects/{id}/analyses` | `202 { analysis_id, status }`; coalesces if one is queued/running (`coalesced: true`). |

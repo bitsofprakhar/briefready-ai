@@ -480,12 +480,13 @@ class SemanticVerifier:
         prompt = self._build_prompt(candidates, sources)
         models = [self.settings.gemini_model] + [m for m in self.settings.fallback_model_list if m != self.settings.gemini_model]
         last_error: Exception | None = None
-        for model in models:
+        for model_index, model in enumerate(models):
             key = hashlib.sha256(f"{model}|{prompt}".encode()).hexdigest()
             if key in self._cache:
                 self._cache.move_to_end(key)
                 cached = SemanticVerificationResult.model_validate(self._cache[key])
                 return {c.id: c for c in cached.checks}, list(cached.contradictions), f"{model} (cached)"
+            model_not_found = False
             for attempt in range(2):
                 try:
                     raw = await asyncio.wait_for(
@@ -501,8 +502,14 @@ class SemanticVerifier:
                     last_error = TimeoutError("Semantic verification timed out")
                 except Exception as exc:  # noqa: BLE001
                     last_error = exc
+                    # A 404 means this key cannot use the model at all: skip straight to the next one.
+                    if getattr(exc, "code", None) == 404 or getattr(exc, "status_code", None) == 404:
+                        model_not_found = True
+                        break
                     if attempt == 0:
                         await asyncio.sleep(1)
+            if model_not_found and model_index + 1 < len(models):
+                log_event("semantic_verification_fallback", from_model=model, to_model=models[model_index + 1])
         log_event("semantic_verification_failed", error=type(last_error).__name__ if last_error else "unknown")
         raise AppError("Semantic verification failed.")
 

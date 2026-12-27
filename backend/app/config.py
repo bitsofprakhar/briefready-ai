@@ -18,7 +18,9 @@ class Settings(BaseSettings):
     )
 
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    # gemini-2.5-flash is no longer available to new API keys (404 NOT_FOUND), so the built-in
+    # default is a current model that new keys can use. Override with GEMINI_MODEL if needed.
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_MODEL")
     # Optional comma-separated fallback models tried when the primary model is unavailable after retries.
     gemini_fallback_models: str = Field(default="", alias="GEMINI_FALLBACK_MODELS")
     max_input_chars: int = Field(default=12000, alias="MAX_INPUT_CHARS")
@@ -65,7 +67,7 @@ class Settings(BaseSettings):
     @field_validator("gemini_model")
     @classmethod
     def _strip_model(cls, v: str) -> str:
-        return v.strip() or "gemini-2.5-flash"
+        return v.strip() or "gemini-3.5-flash-lite"
 
     @property
     def cors_origin_list(self) -> list[str]:

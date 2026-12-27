@@ -223,7 +223,7 @@ node scripts/e2e_clarification.mjs http://127.0.0.1:8011
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | — | **Required.** Google Gemini API key. Backend only, never in the browser. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Primary Gemini model. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Primary Gemini model (new Gemini keys get 404 for `gemini-2.5-flash`). |
 | `GEMINI_FALLBACK_MODELS` | empty | Comma-separated fallback models tried when the primary is unavailable. |
 | `MAX_INPUT_CHARS` / `MIN_INPUT_CHARS` | `12000` / `20` | Per-source text limits. |
 | `GEMINI_TIMEOUT_SECONDS` / `GEMINI_MAX_RETRIES` / `GEMINI_THINKING_BUDGET` | `45` / `2` / `0` | Gemini call behaviour. |
@@ -356,7 +356,8 @@ Details, inventory and known gaps: [docs/TESTING.md](docs/TESTING.md).
 - **Projects are persistent.** Stored: extracted source text (including OCR text), source metadata, analyses,
   requirements, evidence offsets, answers, rounds, brief versions and events. **Raw uploaded files are never stored.**
 - **Ownership:** the owner key is a 256-bit secret stored only as a SHA-256 hash; the browser sends it as a bearer
-  token. Client links never grant owner access.
+  token. One browser owner key can own many projects (the key hash is indexed, not unique); rotating the key
+  updates every project that shares it. Client links never grant owner access.
 - **Client links:** 256-bit tokens stored hashed, round-scoped, expiring, revocable, rate-limited,
   `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. The full link is shown only once at creation.
 - **Masking:** emails, phones, credentials and API keys are masked before text is sent to Gemini. Uploaded images

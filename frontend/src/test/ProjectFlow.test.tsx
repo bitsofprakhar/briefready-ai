@@ -261,6 +261,24 @@ describe("Persistent project flow (mocked network)", () => {
     expect((sseCall![1] as RequestInit).headers).toMatchObject({ Authorization: `Bearer ${OWNER_KEY}` });
   });
 
+  it("creating another project from the same browser reuses the stored owner key", async () => {
+    // Regression: the backend allows one owner key to own many projects. The browser must keep
+    // sending its stored key on create so the new project lands in the same project list.
+    localStorage.setItem("briefready.owner_key", OWNER_KEY);
+    const fetchMock = mockApi();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByLabelText(/client request/i));
+    await user.paste(ORIGINAL_TEXT);
+    await user.click(screen.getByTestId("analyze-button"));
+    expect(await screen.findByRole("heading", { name: "Bakery Website" })).toBeInTheDocument();
+    const createCall = fetchMock.mock.calls.find(([u, init]) => String(u).endsWith("/api/projects") && ((init as RequestInit | undefined)?.method || "").toUpperCase() === "POST");
+    expect(createCall).toBeTruthy();
+    expect((createCall![1] as RequestInit).headers).toMatchObject({ Authorization: `Bearer ${OWNER_KEY}` });
+    expect(localStorage.getItem("briefready.owner_key")).toBe(OWNER_KEY);
+  });
+
   it("home page does not claim that nothing is stored (projects are persistent)", async () => {
     mockApi();
     render(<App />);

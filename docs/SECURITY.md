@@ -144,11 +144,11 @@ The privacy notice in the request workspace was updated to match this behaviour.
 ## 11. Project ownership (no login)
 
 - `POST /api/projects` generates a 256-bit owner key (`secrets.token_urlsafe(32)`), returns it once and stores
-  only `SHA-256(key)` (`projects.owner_key_hash`, unique). The browser keeps it in `localStorage` and sends
-  `Authorization: Bearer <key>`.
+  only `SHA-256(key)` (`projects.owner_key_hash`, indexed, not unique — each browser key may own many projects).
+  The browser keeps it in `localStorage` and sends `Authorization: Bearer <key>`.
 - The key is also shown as a **recovery code** in the project panel so the owner can open the project on another
   device; it is never placed in a URL, log or event. Rotation (`POST /api/projects/{id}/owner-key/rotate`)
-  immediately invalidates the old key.
+  immediately invalidates the old key for every project that shared it and returns a new key that opens them all.
 - Unknown and non-owned project ids both return `404 project_not_found` (no enumeration signal). Missing or
   malformed keys return `401 owner_key_required` / `invalid_owner_key`.
 - The client-facing API never accepts the owner key and never exposes owner-only data (no sources text, no

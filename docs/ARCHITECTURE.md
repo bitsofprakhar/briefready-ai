@@ -314,8 +314,9 @@ Key decisions:
 ## 11. Ownership and client links
 
 - **Owner key:** `secrets.token_urlsafe(32)` (256 bits) returned once on `POST /api/projects`; only
-  `sha256(key)` is stored (`projects.owner_key_hash`, unique). Requests send `Authorization: Bearer <key>`;
-  unknown or non-owned projects return **404**. Rotation replaces the hash. Deletion cascades.
+  `sha256(key)` is stored (`projects.owner_key_hash`, indexed, not unique — one browser key owns many projects).
+  Requests send `Authorization: Bearer <key>`; unknown or non-owned projects return **404**. Rotation replaces
+  the hash for every project that shares the key. Deletion cascades.
 - **Share tokens:** `secrets.token_urlsafe(32)`, stored as `sha256` in `share_tokens` with `expires_at`,
   `revoked_at`, `round_id`. The raw token appears only in the creation/rotation response and in the `/c/<token>`
   URL. Validation (`validate_share_token`) checks hash existence → revocation → expiry → round open.
