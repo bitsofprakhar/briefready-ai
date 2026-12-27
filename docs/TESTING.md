@@ -302,7 +302,7 @@ Environment: Windows 11, Python 3.12.6, Node 26.2, Chrome (Playwright via `scrip
 
 | Check | Command | Actual result |
 | --- | --- | --- |
-| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **232 passed** |
+| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **234 passed** |
 | Backend live Gemini tests | `cd backend && .venv/Scripts/python -m pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
 | Frontend tests | `cd frontend && npm test` | **41 passed** in 5 files (39 → 40 legacy-highlight regression → 41 privacy-statement regression) |
@@ -480,7 +480,7 @@ A full audit was run against the deployed Round 3 build. Results below are actua
 
 | Check | Result |
 | --- | --- |
-| Backend deterministic | **232 passed** (229 after audit fixes + 2 version-diff tests + 1 schema-stamp test) |
+| Backend deterministic | **234 passed** (229 after audit fixes + 2 version-diff tests + 1 schema-stamp test + 2 OCR-fallback tests) |
 | Backend live Gemini | **4 passed** |
 | Ruff | clean |
 | Frontend Vitest | **41 passed** (5 files) |
@@ -494,7 +494,7 @@ A full audit was run against the deployed Round 3 build. Results below are actua
 | Production edge-case sweep (not committed script) | **28/28** |
 | Production multimodal smoke (PDF, image OCR, DOCX, transcript) | all completed with provenance; OCR text and `image_ref` stored |
 | Persistence across `railway redeploy` and `railway restart` | project, brief version, client link and round survived |
-| New-developer check from a fresh `git clone` | backend 232 tests, frontend 41 tests, build OK, `alembic upgrade head` OK (also after starting the app first), uvicorn starts (degraded health without a key) |
+| New-developer check from a fresh `git clone` | backend 234 tests, frontend 41 tests, build OK, `alembic upgrade head` OK (also after starting the app first), uvicorn starts (degraded health without a key) |
 
 ## Bugs found and fixed during the final audit
 
@@ -509,6 +509,8 @@ A full audit was run against the deployed Round 3 build. Results below are actua
 | `alembic upgrade head` failed on a fresh clone (missing `backend/data/`) | `app/alembic/env.py` | Creates the SQLite parent directory | new-developer check |
 | Starting the app before migrations left `alembic_version` empty, so `alembic upgrade head` / `alembic check` failed (“Target database is not up to date”) | `app/db.py` (`init_db`) | Tables created by `init_db` are stamped with the Alembic head revision; both startup orders verified | `test_init_db_stamps_alembic_head_so_later_migrations_work` |
 | `railway.toml` deprecated (CLI warning; platform config null) | `.railway/railway.ts` | Migrated to IaC, declared the volume (plan: 0 add, 1 change, 0 destroy), applied, removed `railway.toml` | `railway config plan` → up to date |
+| Image/scanned-PDF OCR failed immediately under Gemini rate limits while text extraction recovered via the fallback chain | `document_processor.py` (`GeminiOCR`) | OCR now uses the same primary → fallback model chain with exponential backoff (`ocr_fallback` logged); production smoke: OCR succeeded via `gemini-3.1-flash-lite` | `test_gemini_ocr_uses_fallback_model_chain_and_backoff`, `test_gemini_ocr_raises_clear_error_when_all_models_fail` |
+| E2E script checked round history before the async project refresh completed | `scripts/e2e_clarification.mjs` | Wait for `round-1` before asserting (test timing only) | 23/23 after fix |
 
 ## Semantic evaluation — final numbers (held-out test split, 30 cases, live Gemini)
 

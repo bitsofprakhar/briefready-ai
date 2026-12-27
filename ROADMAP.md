@@ -426,11 +426,11 @@ multimodal uploads, agents, unrelated integrations, automatic clarification re-a
 
 ### Final audit verification (actual)
 
-- [x] Backend deterministic **232 passed**, live Gemini **4 passed**, Ruff clean
+- [x] Backend deterministic **234 passed**, live Gemini **4 passed**, Ruff clean
 - [x] Frontend **41 passed**, typecheck/lint/build clean
 - [x] Production after the audit deploy: `verify_round3_production.py` **20/20**, `e2e_clarification.mjs` **23/23**, `verify_production.py` **65/65**, `e2e_live.mjs` **27/27**, `e2e_public_responsive.mjs` **16/16**
 - [x] Production edge-case sweep **28/28** (empty/short/oversized/malformed inputs, unsupported/fake/corrupted uploads, ownership 401/404, cross-project link isolation, partial answers, idempotency replay + 409 conflict, stale question ids rejected, second round, revoked/closed/invalid links, concurrent submissions)
-- [x] Production multimodal smoke (PDF, screenshot OCR, DOCX, transcript) with provenance; OCR text and `image_ref` stored
+- [x] Production multimodal smoke (PDF, screenshot OCR, DOCX, transcript) with provenance; OCR text and `image_ref` stored; OCR now falls back across models under rate limits (`ocr_fallback` logged, verified in production)
 - [x] Persistence across `railway redeploy` and `railway restart` (project, brief, client link, round)
 - [x] Production security: CSP/COOP/HSTS/nosniff/frame-deny/no-referrer, HTTP→HTTPS 301, no secrets/tokens/answers in logs
 - [x] Railway usage after audit: **$0.0104** current (estimated $0.0199), soft limit $5, Free plan, volume 1 MB / 500 MB

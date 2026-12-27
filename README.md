@@ -330,7 +330,7 @@ curl http://localhost/api/health
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Backend deterministic | `pytest --ignore=tests/test_live_gemini.py` | **232 passed** |
+| Backend deterministic | `pytest --ignore=tests/test_live_gemini.py` | **234 passed** |
 | Backend live Gemini | `pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `ruff check app tests` | clean |
 | Frontend Vitest | `npm test` | **41 passed** (5 files) |
