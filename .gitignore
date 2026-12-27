@@ -51,3 +51,7 @@ scripts/.shotdeps/
 # Local deployment secrets (never commit)
 .duckdns.token
 *.pem
+
+# Local verification artifacts
+scripts/.tmp-fixtures/
+scripts/.redeploy_check.json
