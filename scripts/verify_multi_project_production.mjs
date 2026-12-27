@@ -102,6 +102,24 @@ if (!uploadAlert) {
 
 check("no uncaught page errors", pageErrors.length === 0, pageErrors.slice(0, 3).join(" | "));
 
+// ---------------- 5. Clean up the verification projects (owner-only DELETE) ----------------
+const ownerKey = await page.evaluate(() => {
+  try {
+    return localStorage.getItem("briefready.owner_key");
+  } catch {
+    return null;
+  }
+});
+const createdIds = [firstId, secondId, page.url().split("/projects/")[1]?.split("/")[0] || ""].filter((id) => /^[0-9a-f]{32}$/.test(id));
+let cleaned = 0;
+if (ownerKey) {
+  for (const id of new Set(createdIds)) {
+    const res = await fetch(`${baseUrl}/api/projects/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${ownerKey}` } });
+    if (res.ok) cleaned += 1;
+  }
+}
+check("verification projects cleaned up", ownerKey ? cleaned === new Set(createdIds).size : true, `${cleaned}/${new Set(createdIds).size} deleted`);
+
 await browser.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
