@@ -359,3 +359,127 @@ def test_two_sources_get_unique_mask_placeholders_and_restore():
     from app.utils.masking import restore_placeholders
     merged = {**s1.mapping, **s2.mapping}
     assert restore_placeholders("see [S1_EMAIL_1] and [S2_EMAIL_1]", merged) == "see alice@example.com and bob@example.com"
+
+
+# --------------------------------------------------------------------------- clarity vs support (final audit)
+
+def test_vague_wish_is_uncertain_clarity_not_unsupported():
+    """'Make it look sleek and classy' is supported as a wish (the quote says exactly that) but is
+    not actionable; keyword overlap must not report it as 'not_entailed'."""
+    for quote, claim in [
+        ("The design should feel sleek and classy.", "Sleek design — The website looks sleek and classy."),
+        ("Make the website look modern and premium.", "Modern premium design — The website should have a modern, premium look."),
+        ("The site should load fast.", "Fast loading — Pages load quickly."),
+        ("Please keep it affordable.", "Affordable pricing — The project stays within a low budget."),
+        ("The app needs to be user-friendly.", "User-friendly — The app is easy to use."),
+    ]:
+        check = deterministic_semantic_check(claim, quote, quote)
+        assert check.relation == "uncertain", (quote, check.relation, check.explanation)
+        assert check.optional is False
+        assert "vague or meta statement" in check.explanation
+
+
+def test_concrete_requirement_still_entails_and_unsupported_still_flagged():
+    # Concrete statements keep the normal support judgement.
+    ok = deterministic_semantic_check(
+        "CSV export — Monthly sales reports can be exported as CSV.",
+        "The dashboard must export monthly sales reports as CSV files.",
+    )
+    assert ok.relation == "entails"
+    bad = deterministic_semantic_check(
+        "CRM integration — Orders sync automatically with a CRM dashboard.",
+        "Build an online store with a product catalogue, cart and checkout.",
+    )
+    assert bad.relation == "not_entailed"
+
+
+@pytest.mark.asyncio
+async def test_meta_statement_about_wording_is_uncertain_clarity():
+    """A vague-wording entry (synthesized by the validation engine) is a clarity issue, not an
+    unsupported interpretation: its support is reported as uncertain, never not_entailed."""
+    settings = _settings()
+    text = "I need a modern website with our menu and a contact form."
+    validated, sources = _validated(text, [], settings)
+    vague_req = next(r for r in validated.unclear if "vague_wording" in r.review_flags)
+    await apply_semantic_verification(validated, settings, None, sources=sources)
+    check = vague_req.semantic_checks[0]
+    assert check.relation == "uncertain"
+    assert "vague" in check.explanation.lower()
+    assert "semantic_not_entailed" not in vague_req.review_flags
+
+
+class ClarityVerifier:
+    """Fake Gemini verifier returning a clarity field."""
+
+    def __init__(self, settings, checks):
+        self.settings = settings
+        self.checks = checks
+
+    def is_configured(self):
+        return True
+
+    async def verify(self, requirements, sources):
+        from app.services.semantic_engine import RawSemanticCheck
+
+        return {rid: RawSemanticCheck(**c) for rid, c in self.checks.items()}, [], "fake"
+
+
+@pytest.mark.asyncio
+async def test_ai_clarity_vague_downgrades_while_support_is_recorded_as_entails():
+    settings = _settings()
+    text = "The design should feel sleek and classy."
+    validated, sources = _validated(text, [
+        _req("R1", "Sleek design", "The website looks sleek and classy", "The design should feel sleek and classy."),
+        _req("R2", "Contact form", "Visitors send a message through a contact form", "The design should feel sleek and classy."),
+    ], settings)
+    verifier = ClarityVerifier(settings, {
+        "R1": {"id": "R1", "relation": "entails", "clarity": "vague", "confidence": 0.9, "explanation": "The quote asks for a sleek and classy look."},
+    })
+    await apply_semantic_verification(validated, settings, verifier, sources=sources)
+    r1 = next(r for r in validated.unclear if r.id == "R1")
+    assert "semantic_uncertain" in r1.review_flags
+    assert "semantic_not_entailed" not in r1.review_flags
+    ai_check = next(c for c in r1.semantic_checks if c.method == "ai")
+    assert ai_check.relation == "uncertain"
+    assert "Clarity: vague" in ai_check.explanation
+    assert "R1" not in {r.id for r in validated.confirmed}
+
+
+@pytest.mark.asyncio
+async def test_ai_clarity_clear_keeps_concrete_requirement_confirmed():
+    settings = _settings()
+    text = "The dashboard must export monthly sales reports as CSV files."
+    validated, sources = _validated(text, [
+        _req("R1", "CSV export", "Monthly sales reports can be exported as CSV", "The dashboard must export monthly sales reports as CSV files."),
+    ], settings)
+    verifier = ClarityVerifier(settings, {
+        "R1": {"id": "R1", "relation": "entails", "clarity": "clear", "confidence": 0.95, "explanation": "The quote states the CSV export requirement."},
+    })
+    await apply_semantic_verification(validated, settings, verifier, sources=sources)
+    assert any(r.id == "R1" for r in validated.confirmed)
+
+
+@pytest.mark.asyncio
+async def test_client_answer_that_resolved_a_contradiction_is_not_flagged_against_itself():
+    settings = _settings()
+    request_text = "I want online payments also, but customers should not be able to pay through the website."
+    answer_text = "Customers only submit orders and pay outside the website. No online payments on the site."
+    src1 = process_source("S1", "text", "Client request", request_text, settings, min_chars=1, mask_prefix="S1_")
+    src2 = process_source("S2", "clarification_answer", "Client answer — payments", answer_text, settings, min_chars=1, mask_prefix="S2_")
+    extraction = make_extraction(
+        project=RawProject(title="T", project_type="general_software", objective="O", objective_quote=""),
+        requirements=[
+            _req("R1", "Order submission without site payment", "Customers submit orders and pay outside the website", "Customers only submit orders and pay outside the website."),
+        ],
+    )
+    resolved = ["I want online payments also", "customers should not be able to pay through the website"]
+    validated = validate_extraction_multi([src1, src2], extraction, resolved_statements=resolved)
+    r1 = next(r for r in validated.confirmed + validated.unclear if r.id == "R1")
+    assert "negation_without_evidence" not in r1.review_flags
+    verifier = FakeSemanticVerifier(settings, {
+        "R1": {"id": "R1", "relation": "contradicts", "confidence": 0.9, "explanation": "Answer negates the original statement."},
+    })
+    await apply_semantic_verification(validated, settings, verifier, sources=[src1, src2], resolved_statements=resolved)
+    assert r1.final_classification == FinalClassification.CONFIRMED
+    assert "semantic_contradiction" not in r1.review_flags
+    assert "R1" in {r.id for r in validated.confirmed}

@@ -804,6 +804,8 @@ def _validate_requirement(
     ambiguities: list[Ambiguity],
     contradictions: list[Contradiction],
     warnings: list[ValidationWarning],
+    *,
+    resolving_source_ids: set[str] | None = None,
 ) -> Requirement:
     sources = _as_sources(processed)
     all_text = _combined_text(sources)
@@ -868,10 +870,13 @@ def _validate_requirement(
             flags.append("possible_negation_dropped")
             reasons.append("The quoted text contains a negation/exclusion, but the interpretation does not reflect it.")
             _warn(warnings, "negation_dropped", f"Requirement {raw.id}: the source quote is negated; interpretation may have dropped the negation.", raw.id)
-        if desc_neg and not quote_neg:
+        from_resolving_answer = bool(resolving_source_ids and source is not None and source.source_id in resolving_source_ids)
+        if desc_neg and not quote_neg and not from_resolving_answer:
             flags.append("negation_without_evidence")
             reasons.append("The interpretation is phrased as an exclusion/negation that is not present in the quote.")
             _warn(warnings, "negation_added", f"Requirement {raw.id}: negation in the interpretation is not supported by the quote.", raw.id)
+        elif desc_neg and not quote_neg and from_resolving_answer:
+            reasons.append("Phrasing from the client's clarification answer, which resolved the earlier contradiction.")
         if quote_neg and raw.category in ("functional", "commerce", "authentication", "integration", "content", "admin"):
             # e.g. "no online payments" proposed as a functional requirement -> likely an exclusion, not scope.
             flags.append("negated_statement_as_requirement")
@@ -1439,6 +1444,24 @@ def validate_extraction(processed: ProcessedInput, extraction: ExtractionResult)
     return validate_extraction_multi(_as_sources(processed), extraction)
 
 
+def _resolving_answer_source_ids(sources: list[ProcessedSource], resolved_statements: list[str]) -> set[str]:
+    """Source ids of client clarification answers that resolved a contradiction (chose a side)."""
+    if not resolved_statements:
+        return set()
+    resolved_tokens: set[str] = set()
+    for stmt in resolved_statements:
+        resolved_tokens |= set(content_tokens(stmt))
+    if not resolved_tokens:
+        return set()
+    ids: set[str] = set()
+    for src in sources:
+        if src.kind != "clarification_answer":
+            continue
+        if set(content_tokens(src.original_text)) & resolved_tokens:
+            ids.add(src.source_id)
+    return ids
+
+
 def _contradiction_superseded(c: Contradiction, resolved_statements: list[str]) -> bool:
     """True when a client clarification answer explicitly resolved a conflict involving these quotes."""
     if not resolved_statements:
@@ -1541,11 +1564,14 @@ def validate_extraction_multi(
             c.id = f"CON-{i}"
 
     # 3. Requirements validation.
+    resolving_source_ids = _resolving_answer_source_ids(sources, resolved_statements or [])
     validated_reqs: list[Requirement] = []
     for i, raw in enumerate(extraction.requirements, 1):
         if not (raw.title.strip() or raw.description.strip()):
             continue
-        validated_reqs.append(_validate_requirement(raw, i, sources, ambiguities, contradictions, warnings))
+        validated_reqs.append(_validate_requirement(
+            raw, i, sources, ambiguities, contradictions, warnings, resolving_source_ids=resolving_source_ids,
+        ))
     validated_reqs = _dedupe_and_reindex(validated_reqs)
 
     confirmed = [r for r in validated_reqs if r.final_classification == FinalClassification.CONFIRMED]
