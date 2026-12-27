@@ -305,7 +305,7 @@ Environment: Windows 11, Python 3.12.6, Node 26.2, Chrome (Playwright via `scrip
 | Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **234 passed** |
 | Backend live Gemini tests | `cd backend && .venv/Scripts/python -m pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
-| Frontend tests | `cd frontend && npm test` | **41 passed** in 5 files (39 → 40 legacy-highlight regression → 41 privacy-statement regression) |
+| Frontend tests | `cd frontend && npm test` | **51 passed** in 6 files (39 → 40 legacy-highlight → 41 privacy-statement → 51 UX refinement) |
 | Frontend typecheck / lint / build | `npm run typecheck && npm run lint && npm run build` | clean / clean / built |
 | Alembic migration | `alembic upgrade head` + `alembic check` | upgrade applied; "No new upgrade operations detected" |
 | Container entrypoint | `sh backend/entrypoint.sh` with a fresh SQLite file | migration ran, 17 tables + `alembic_version`, `/api/health` `db_ok: true` |
@@ -483,7 +483,7 @@ A full audit was run against the deployed Round 3 build. Results below are actua
 | Backend deterministic | **234 passed** (229 after audit fixes + 2 version-diff tests + 1 schema-stamp test + 2 OCR-fallback tests) |
 | Backend live Gemini | **4 passed** |
 | Ruff | clean |
-| Frontend Vitest | **41 passed** (5 files) |
+| Frontend Vitest | **51 passed** (6 files) |
 | Frontend typecheck / lint / build | clean / clean / built |
 | Semantic evaluation, cached re-run | identical to live (held-out accuracy 0.767 → 0.967) |
 | Production `verify_round3_production.py` | **20/20** |
@@ -494,7 +494,7 @@ A full audit was run against the deployed Round 3 build. Results below are actua
 | Production edge-case sweep (not committed script) | **28/28** |
 | Production multimodal smoke (PDF, image OCR, DOCX, transcript) | all completed with provenance; OCR text and `image_ref` stored |
 | Persistence across `railway redeploy` and `railway restart` | project, brief version, client link and round survived |
-| New-developer check from a fresh `git clone` | backend 234 tests, frontend 41 tests, build OK, `alembic upgrade head` OK (also after starting the app first), uvicorn starts (degraded health without a key) |
+| New-developer check from a fresh `git clone` | backend 234 tests, frontend 51 tests, build OK, `alembic upgrade head` OK (also after starting the app first), uvicorn starts (degraded health without a key) |
 
 ## Bugs found and fixed during the final audit
 
@@ -536,3 +536,28 @@ iteration disclosure are in [EVALUATION.md](EVALUATION.md).
 - The service sleeps when idle on the Free plan; a health request after idle returned `200` in 370 ms when the
   instance was still awake (wake-up when actually sleeping was not measured separately).
 - Docker Desktop was not running, so the image was built by Railway on deploy, not locally.
+
+
+---
+
+# Frontend refinement pass (2026-12-27, after the final audit)
+
+Audit-driven UI/UX refinement only; backend, API, schema and AI pipeline unchanged (234 deterministic + 4 live backend tests still pass).
+
+| Check | Result |
+| --- | --- |
+| Frontend Vitest (`src/test/Refinement.test.tsx` adds 10 tests) | **51 passed** in 6 files |
+| Frontend typecheck / lint / build | clean / clean (0 warnings) / built |
+| Local `e2e_clarification.mjs` (two sessions, refined UI) | **23/23** |
+| Local `e2e_live.mjs` (legacy `/?legacy=1`) | **28/28** |
+| Local `e2e_public_responsive.mjs` | **16/16** |
+| Multi-viewport check (home, workspace, brief, client × 390/768/1024/1440) | 16/16 combinations: 0px overflow, 0 page errors, 0 console errors, 0 failed requests |
+| Production after deploy `dff6cff7`: `e2e_clarification.mjs` | **23/23** |
+| Production `verify_round3_production.py` | **20/20** |
+| Production `verify_production.py` | **65/65** |
+| Production `e2e_live.mjs` | **28/28** |
+| Production `e2e_public_responsive.mjs` | **16/16** (after Gemini free-tier quota recovered; an earlier run showed the structured `ai_timeout` error state during quota exhaustion) |
+
+New refinement tests (`src/test/Refinement.test.tsx`): workflow stage derivation (clarify → resolve → finalize, brief view does not mark Resolve done), workflow bar + next action, question preselection regression (questions arriving after the first render), support-vs-clarity verdicts on requirement cards, regenerated-brief diff summary, brief-page workflow bar, client page answered state and partial submit, helpful expired-link state.
+
+Bugs found and fixed in the refinement: question preselection on fresh projects; workflow "Resolve" wrongly done on the brief page; 401 console error for fresh visitors on the home page; small checkbox hit areas.

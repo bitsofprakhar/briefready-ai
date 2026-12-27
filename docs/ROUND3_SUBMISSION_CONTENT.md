@@ -8,7 +8,7 @@
 | --- | --- |
 | Public application | <https://briefready-ai-production.up.railway.app> |
 | Public GitHub repository | <https://github.com/bitsofprakhar/briefready-ai> |
-| Local build verified | 2026-12-27 final audit (backend 234 deterministic + 4 live tests, frontend 41 tests, browser E2E 23/23, API verification 20/20) |
+| Local build verified | 2026-12-27 final audit + frontend refinement (backend 234 deterministic + 4 live tests, frontend 51 tests, browser E2E 23/23, API verification 20/20) |
 | Production deployment | **Deployed 2026-12-27, final audit build** (deployment `11e70a01`): persistent volume at `/app/data`, migrations applied, health `ok` / `db_ok: true`; production checks 20/20, 23/23, 65/65, 27/27, 16/16, edge sweep 28/28 |
 | Railway configuration | `.railway/railway.ts` (IaC); `railway.toml` retired; `railway config plan` up to date |
 
@@ -162,7 +162,7 @@ Full detail: `docs/ARCHITECTURE.md`, `docs/API.md`.
 | Backend deterministic (`pytest --ignore=tests/test_live_gemini.py`) | **234 passed** |
 | Backend live Gemini (`tests/test_live_gemini.py`) | **4 passed** |
 | Backend lint (`ruff check app tests`) | clean |
-| Frontend Vitest (`npm test`) | **41 passed** (5 files) |
+| Frontend Vitest (`npm test`) | **51 passed** (6 files) |
 | Frontend typecheck / lint / build | clean / clean / built |
 | Alembic upgrade + check | applied; no pending operations |
 | Entrypoint with fresh SQLite | 17 tables + `alembic_version`; health `db_ok: true` |
@@ -200,7 +200,7 @@ The Round 2 production checks (`scripts/verify_production.py` 65/65, `e2e_live.m
 | Multimodal uploads (PDF, screenshot OCR, DOCX, transcript) | all completed with provenance |
 | Security headers, HTTPS redirect, log audit | passed (no secrets/tokens/answers in logs) |
 | Edge-case sweep (inputs, uploads, ownership, link isolation, rounds, idempotency, concurrency) | **28/28 passed** |
-| New-developer check (fresh clone) | backend 234 tests, frontend 41 tests, build OK, migrations OK |
+| New-developer check (fresh clone) | backend 234 tests, frontend 51 tests, build OK, migrations OK |
 
 - **Final audit fixes (2026-12-27):** resolving client answers are no longer flagged against themselves (the
   client's chosen side is confirmed with the answer as evidence); vague adjectives are handled as a separate

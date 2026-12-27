@@ -333,7 +333,7 @@ curl http://localhost/api/health
 | Backend deterministic | `pytest --ignore=tests/test_live_gemini.py` | **234 passed** |
 | Backend live Gemini | `pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `ruff check app tests` | clean |
-| Frontend Vitest | `npm test` | **41 passed** (5 files) |
+| Frontend Vitest | `npm test` | **51 passed** (6 files) |
 | Frontend typecheck / lint / build | `npm run typecheck && npm run lint && npm run build` | clean / clean / built |
 | Semantic evaluation (held-out test split, final audit) | `scripts/evaluate_semantic.py` | baseline accuracy 0.767 → hybrid 0.967; macro F1 0.734 → 0.965; contradiction F1 0.500 → 0.909 (live Gemini run, prompt `2633a70756cf9410`, see docs/EVALUATION.md) |
 | Round 3 API verification — **production** | `python scripts/verify_round3_production.py https://briefready-ai-production.up.railway.app` | **20/20 passed** (2026-12-27) |

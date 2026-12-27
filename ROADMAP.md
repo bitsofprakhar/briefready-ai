@@ -427,7 +427,7 @@ multimodal uploads, agents, unrelated integrations, automatic clarification re-a
 ### Final audit verification (actual)
 
 - [x] Backend deterministic **234 passed**, live Gemini **4 passed**, Ruff clean
-- [x] Frontend **41 passed**, typecheck/lint/build clean
+- [x] Frontend **41 passed** (later 51 after the UX refinement pass), typecheck/lint/build clean
 - [x] Production after the audit deploy: `verify_round3_production.py` **20/20**, `e2e_clarification.mjs` **23/23**, `verify_production.py` **65/65**, `e2e_live.mjs` **27/27**, `e2e_public_responsive.mjs` **16/16**
 - [x] Production edge-case sweep **28/28** (empty/short/oversized/malformed inputs, unsupported/fake/corrupted uploads, ownership 401/404, cross-project link isolation, partial answers, idempotency replay + 409 conflict, stale question ids rejected, second round, revoked/closed/invalid links, concurrent submissions)
 - [x] Production multimodal smoke (PDF, screenshot OCR, DOCX, transcript) with provenance; OCR text and `image_ref` stored; OCR now falls back across models under rate limits (`ocr_fallback` logged, verified in production)
@@ -435,3 +435,39 @@ multimodal uploads, agents, unrelated integrations, automatic clarification re-a
 - [x] Production security: CSP/COOP/HSTS/nosniff/frame-deny/no-referrer, HTTP→HTTPS 301, no secrets/tokens/answers in logs
 - [x] Railway usage after audit: **$0.0104** current (estimated $0.0199), soft limit $5, Free plan, volume 1 MB / 500 MB
 - [x] GitHub: pushed to `main`; remote matches local (final hash in the report)
+
+
+---
+
+## 2026-12-27 — Final frontend & product experience refinement
+
+Audit-driven frontend refinement only (no backend, API, schema, AI pipeline or business-logic changes; `git status backend` empty).
+
+### Issues identified in the frontend audit
+
+- **Bug:** on a freshly created project the Share button was disabled with "0 selected" — blocker/high questions were only preselected when `analysis_version` changed, but questions arrive after the first render. Fixed by re-evaluating preselection when questions/status arrive (regression test + production E2E 23/23).
+- **Bug:** the workflow indicator (when added) marked Resolve as done on the brief page even with 4 questions awaiting the client — fixed to derive stages only from real state, with a "Viewing" marker instead.
+- Home: hero copy was long, the upload area was a dashed box mixing instructions, file types and controls; sample chips were verbose; on mobile the long editorial column came before the input.
+- Analysis workspace: section headings were bare; requirement cards did not separate evidence support from clarity; semantic checks read as one ambiguous verdict; decision centre was a flat list of 10+ questions; the contradiction band dominated the first screen.
+- Share panel: the share action was visually minor, selected count gave no breakdown, round history had no progress or expiry countdown, answer/resolution text was dense.
+- Client page: the intro was technical ("submit partially"), question cards lacked an answered state, no character count, error states gave no next step.
+- Brief editor: toolbar/status strip were flat; a regenerated brief waiting for review gave no view of what changed; version history had no source/status pills; deliverables had no tick count.
+- Design system: button heights, focus rings, disabled states, input styling, status pills, notices and empty states were inconsistent across pages.
+- A fresh visitor's home page triggered a 401 console error calling `/api/projects` without an owner key; question checkboxes had 16px hit areas.
+
+### Improvements completed
+
+- **Design system:** shared `ui.tsx` primitives (Pill, Notice, SectionHeader, EmptyState, Skeleton, Spinner), one button scale (sm/md/lg), `.field` inputs, consistent focus-visible rings, teal/slate border tokens, reduced-motion-safe fade-in, balance headings.
+- **Home:** mobile-first order (input first), typed upload zone (PDF / Word / Screenshot / Text-transcript) with file rows (icon, type, size, transcript toggle, remove), compact sample chips, project list with status pills, recovery card, skeleton loading, no 401 for fresh visitors.
+- **Project workspace:** workflow bar **Analyse → Clarify → Resolve → Finalize** derived only from existing project state (no invented percentages) with a next-action guide; clearer section headers and counts; contradictions band kept first; requirement cards show **Support** and **Clarity** as separate verdicts; decision centre grouped by priority (collapsible, Select all / Clear, checkboxes in 32px labels); Share panel redesigned (share card, selected breakdown, copy confirmation, round progress bar, expiry countdown, answer + resolution presentation); version-diff pills; sources manager with type pills.
+- **Client clarification page:** plain-language intro ("your freelancer has a few questions…"), progress bar with aria values, per-question answered state, character count, helpful expired/revoked/closed/invalid states with a next step, mobile-first spacing.
+- **Brief editor:** document-workspace toolbar (layout segmented control, version pill, save/copy), pending regenerated brief with a **"what the regenerated version changes"** diff (added/removed), deliverables tick count, version history with source/status pills.
+- **Accessibility/responsive:** checked 390 / 768 / 1024 / 1440 on home, workspace, brief and client pages — zero horizontal overflow, zero console errors, zero failed requests; larger tap targets.
+
+### Verification (actual)
+
+- Frontend: **51 tests passed** (6 files; 10 new refinement tests), typecheck clean, lint clean (0 errors/warnings), build OK.
+- Backend: **234 deterministic + 4 live passed**, Ruff clean — backend untouched.
+- Local: `e2e_clarification.mjs` **23/23**, `e2e_live.mjs` **28/28**, `e2e_public_responsive.mjs` **16/16**; multi-viewport check 16/16 page×width combinations clean.
+- Production (deployment `dff6cff7`, commit `46e0f00`): health ok, `e2e_clarification.mjs` **23/23**, `verify_round3_production.py` **20/20**, `verify_production.py` **65/65**, `e2e_live.mjs` **28/28**, `e2e_public_responsive.mjs` **16/16** (after Gemini free-tier quota recovered). Usage $0.0163 / estimated $0.0316 of the $5 allowance.
+- Before/after screenshots: `docs/screenshots-ux-audit/{before,after,final}/`; capture script `scripts/ux_shots.mjs`.
