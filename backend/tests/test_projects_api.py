@@ -500,3 +500,71 @@ def test_changes_endpoint_compares_analysis_versions(file_settings):
     second = client.get(f"/api/projects/{pid}/changes", headers=h).json()
     assert second["from_version"] == 1 and second["to_version"] == 2
     assert second["added"] == [] and second["changed"] == []
+
+
+# --------------------------------------------------------------------------- final audit: version diff identity
+
+def test_stable_key_depends_on_evidence_not_title():
+    from app.services.validation_engine import make_stable_key
+
+    a = make_stable_key("S1", "Menu display", "We want our menu, photos of cakes and a contact form on it.")
+    b = make_stable_key("S1", "Display bakery menu", "We want our menu, photos of cakes and a contact form on it.")
+    c = make_stable_key("S1", "Menu display", "photos of cakes")
+    d = make_stable_key("S2", "Menu display", "We want our menu, photos of cakes and a contact form on it.")
+    assert a == b, "a reworded title for the same quote must keep the same identity"
+    assert a != c and a != d
+
+
+def test_changes_endpoint_matches_rewording_and_quote_containment(file_settings):
+    """The model often rewords titles between runs; the version diff must not report the same
+    requirement as removed + added just because its title changed."""
+    from app.models import Analysis, Project
+    from app.services import project_service as svc
+
+    app = _app(file_settings, inline=False)
+    with app.state.session_factory() as db:
+        project = Project(title="P", owner_key_hash=svc.hash_token("k" * 40))
+        db.add(project)
+        db.flush()
+        src = svc.create_source(db, project.id, kind="text", label="Client request", text=BAKERY_TEXT)
+
+        def snapshot(version, reqs):
+            a = Analysis(project_id=project.id, version_number=version, status="completed", result={
+                "confirmed_requirements": reqs, "unclear_requirements": [], "contradictions": [], "questions": [],
+            })
+            db.add(a)
+            db.flush()
+            project.current_analysis_id = a.id
+            return a
+
+        def req(rid, title, quote, start, end, cls="confirmed"):
+            return {"id": rid, "title": title, "source_quote": quote, "final_classification": cls,
+                    "stable_key": f"k-{rid}-{version_key.get('v')}", "evidence": [{"start": start, "end": end, "text": quote, "source_id": src.id}]}
+
+        version_key = {"v": 1}
+        s1 = BAKERY_TEXT.index("photos of cakes")
+        cf = BAKERY_TEXT.index("a contact form")
+        snapshot(1, [
+            req("R1", "Cake photos", "photos of cakes", s1, s1 + 14),
+            req("R2", "Contact form", "a contact form", cf, cf + 14),
+        ])
+        version_key["v"] = 2
+        # v2: R1 is reworded but quotes the same span; R2 is unchanged (same evidence key);
+        # R3 is genuinely new (different quote and span).
+        snapshot(2, [
+            req("R1", "Display photos of cakes", "photos of cakes", s1, s1 + 14),
+            {"id": "R2", "title": "Contact form", "source_quote": "a contact form", "final_classification": "confirmed",
+             "stable_key": "k-R2-1", "evidence": [{"start": cf, "end": cf + 14, "text": "a contact form", "source_id": src.id}]},
+            {"id": "R3", "title": "Opening hours", "source_quote": "I run a small bakery in Pune",
+             "final_classification": "confirmed", "stable_key": "new-key",
+             "evidence": [{"start": 0, "end": 28, "text": "I run a small bakery in Pune", "source_id": src.id}]},
+        ])
+        db.commit()
+        pid = project.id
+    client = TestClient(app)
+    r = client.get(f"/api/projects/{pid}/changes", headers={"Authorization": f"Bearer {'k' * 40}"})
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert [x["title"] for x in data["removed"]] == [], data
+    assert [x["title"] for x in data["added"]] == ["Opening hours"], data
+    assert data["changed"] == []

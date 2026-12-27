@@ -305,7 +305,13 @@ def _sources_by_id(sources: list[ProcessedSource]) -> dict[str, ProcessedSource]
 
 
 def make_stable_key(source_id: str, title: str, quote: str) -> str:
-    raw = f"{source_id}|{normalize_ws(title).lower()}|{normalize_ws(quote).lower()}"
+    """Logical identity of a requirement across analyses.
+
+    Derived from the evidence (source + normalised quote), not the model's title, so a reworded
+    title for the same quote keeps the same key. `title` is only a fallback when there is no quote.
+    """
+    basis = normalize_ws(quote).lower() if quote and quote.strip() else normalize_ws(title).lower()
+    raw = f"{source_id}|{basis}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 

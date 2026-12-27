@@ -641,30 +641,52 @@ def project_changes(project: Project = Depends(get_project), db: Session = Depen
     old = older.result or {}
     new = newest.result or {}
 
-    def keyed(res: dict) -> dict[str, dict]:
-        out: dict[str, dict] = {}
-        for r in list(res.get("confirmed_requirements", [])) + list(res.get("unclear_requirements", [])):
-            k = r.get("stable_key") or r.get("id") or r.get("title")
-            out[k] = r
-        return out
+    def requirements(res: dict) -> list[dict]:
+        return list(res.get("confirmed_requirements", [])) + list(res.get("unclear_requirements", []))
 
-    old_map, new_map = keyed(old), keyed(new)
-    added = [
-        {"title": r.get("title"), "classification": r.get("final_classification"), "source_quote": r.get("source_quote", "")}
-        for k, r in new_map.items() if k not in old_map
-    ]
+    def _norm(text: str) -> str:
+        return " ".join((text or "").lower().split()).strip(" .,;:!?")
+
+    def _same_requirement(a: dict, b: dict) -> bool:
+        """Same logical requirement across analyses: same evidence key, or the model quoted the same
+        text (possibly a slightly different span) for a reworded title."""
+        if a.get("stable_key") and a.get("stable_key") == b.get("stable_key"):
+            return True
+        qa, qb = _norm(a.get("source_quote", "")), _norm(b.get("source_quote", ""))
+        if qa and qb and (qa in qb or qb in qa):
+            return True
+        # Overlapping evidence spans in the same source (e.g. a longer/shorter quote).
+        for ea in a.get("evidence", []) or []:
+            for eb in b.get("evidence", []) or []:
+                if (ea.get("source_id") or "") != (eb.get("source_id") or ""):
+                    continue
+                start, end = max(ea.get("start", 0), eb.get("start", 0)), min(ea.get("end", 0), eb.get("end", 0))
+                shorter = max(1, min(ea.get("end", 0) - ea.get("start", 0), eb.get("end", 0) - eb.get("start", 0)))
+                if end > start and (end - start) / shorter >= 0.6:
+                    return True
+        return False
+
+    old_reqs, new_reqs = requirements(old), requirements(new)
+    matched_old: set[int] = set()
+    added: list[dict] = []
+    changed: list[dict] = []
+    for nr in new_reqs:
+        match_idx = next((i for i, orq in enumerate(old_reqs) if i not in matched_old and _same_requirement(orq, nr)), None)
+        if match_idx is None:
+            added.append({"title": nr.get("title"), "classification": nr.get("final_classification"), "source_quote": nr.get("source_quote", "")})
+            continue
+        matched_old.add(match_idx)
+        orq = old_reqs[match_idx]
+        if orq.get("final_classification") != nr.get("final_classification"):
+            changed.append({
+                "title": nr.get("title"),
+                "from": orq.get("final_classification"),
+                "to": nr.get("final_classification"),
+                "source_quote": nr.get("source_quote", ""),
+            })
     removed = [
-        {"title": r.get("title"), "classification": r.get("final_classification"), "source_quote": r.get("source_quote", "")}
-        for k, r in old_map.items() if k not in new_map
-    ]
-    changed = [
-        {
-            "title": new_map[k].get("title"),
-            "from": old_map[k].get("final_classification"),
-            "to": new_map[k].get("final_classification"),
-            "source_quote": new_map[k].get("source_quote", ""),
-        }
-        for k in new_map if k in old_map and new_map[k].get("final_classification") != old_map[k].get("final_classification")
+        {"title": orq.get("title"), "classification": orq.get("final_classification"), "source_quote": orq.get("source_quote", "")}
+        for i, orq in enumerate(old_reqs) if i not in matched_old
     ]
     return {
         "from_version": older.version_number,
