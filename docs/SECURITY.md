@@ -246,3 +246,25 @@ The privacy notice in the request workspace was updated to match this behaviour.
   `railway logs` (grep across the last 400 lines returned 0 matches).
 - **Unchanged from Round 2:** `GEMINI_API_KEY` is a backend-only Railway service variable, never in the image or
   frontend bundle; `.env` files stay git-ignored.
+
+## 19. Final audit (2026-12-27)
+
+Verified against the public production URL after the audit-fix deployment:
+
+| Check | Result |
+| --- | --- |
+| Project ownership: no key → `401 owner_key_required`; wrong key / non-owned project → `404 project_not_found`; recovery code lists only its own projects; rotation invalidates the old key | passed (production + tests) |
+| Client link isolation: project B's link exposes only B's shared question; token A cannot read project B's owner endpoints; another owner cannot revoke A's token; A's link stays valid | passed (production edge sweep) |
+| Token security: 256-bit tokens stored as SHA-256 hashes only; raw link shown once; expiry/revocation/rotation/closed-round/invalid all rejected (`410 link_expired`, `410 link_revoked`, `410 round_closed`, `404 link_invalid`) | passed |
+| Duplicate/concurrent submissions: identical `Idempotency-Key` + payload → `200 created:false`; same key + different payload → `409 idempotency_conflict`; 4 concurrent submissions with one key → `[202, 409, 409, 409]` (one accepted) | passed |
+| Upload validation: unsupported extension → `415`, bad magic bytes → `415`, corrupted PDF/DOCX → `422 file_corrupt`, oversize → `413`, scanned PDF without OCR → `422 scanned_pdf_unsupported` | passed |
+| Sensitive-data masking: email, phone and API-key patterns masked before Gemini calls | passed (`verify_production.py` 65/65) |
+| Secret management: `GEMINI_API_KEY` is a backend-only Railway variable; no secrets in the frontend bundle, git history, logs or `.env` examples | passed (bundle scan, `git ls-files`, log grep) |
+| Privacy statements: home page now says projects are saved and raw files are never stored; API/ARCHITECTURE/SECURITY/DEPLOYMENT intros describe persistent Round 3 behaviour (Round 2 stateless text marked legacy) | fixed and tested |
+| No database files or credentials committed | `git ls-files` has no `.db`, `.sqlite`, `.env`, `.pem`; `backend/data/` and `*.db*` are git-ignored and Docker-ignored |
+| Security headers on production | CSP, COOP `same-origin`, HSTS, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; HTTP → HTTPS 301 |
+| Logs | no API keys, tokens or client answers (grep across the last 400 log lines: 0 matches) |
+| Rate limits | per-IP creation limit (10/min) observed during automated testing; client read/submit and upload limits enforced with `Retry-After` |
+
+Honest limitations unchanged: owner key/recovery code are bearer secrets in browser storage; regex masking is
+best-effort; OCR sends raw image pixels to Gemini; in-memory rate limiters reset on restart and assume one replica.

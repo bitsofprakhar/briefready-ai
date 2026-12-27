@@ -307,6 +307,11 @@ Full reference with examples: [docs/API.md](docs/API.md).
   `FRONTEND_DIST_DIR=/app/frontend_dist`, `DATABASE_URL`, `PUBLIC_BASE_URL` (optional), rate limits and Round 3
   flags from the table above.
 - **Plan:** Railway Free — $0/month, $5 free usage monthly, no card, 1 replica, 0.5 GB RAM / 1 vCPU, sleeps when idle.
+  Usage after the final audit deployment and tests: **$0.0104** current (estimated $0.0199 for the period).
+- **Configuration as code:** `.railway/railway.ts` (Railway IaC) declares the service and the existing volume
+  `briefready-ai-volume` (500 MB, `asia-southeast1-eqsg3a`) mounted at `/app/data`; `railway config plan` reports
+  the configuration is up to date. The deprecated `railway.toml` was retired on 2026-12-27. Run `npm install` at the
+  repository root (pins the `railway` IaC SDK) before `railway config plan`.
 
 Full runbook (variables, volume/PostgreSQL options, migrations, rollback, verification, costs, stopping):
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
@@ -325,20 +330,22 @@ curl http://localhost/api/health
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Backend deterministic | `pytest --ignore=tests/test_live_gemini.py` | **223 passed** |
+| Backend deterministic | `pytest --ignore=tests/test_live_gemini.py` | **232 passed** |
 | Backend live Gemini | `pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `ruff check app tests` | clean |
-| Frontend Vitest | `npm test` | **40 passed** (5 files) |
+| Frontend Vitest | `npm test` | **41 passed** (5 files) |
 | Frontend typecheck / lint / build | `npm run typecheck && npm run lint && npm run build` | clean / clean / built |
-| Semantic evaluation (held-out test split) | `scripts/evaluate_semantic.py` | baseline accuracy 0.667 → hybrid 0.900; contradiction F1 0.00 → 0.909 (live Gemini run, see docs/EVALUATION.md) |
+| Semantic evaluation (held-out test split, final audit) | `scripts/evaluate_semantic.py` | baseline accuracy 0.767 → hybrid 0.967; macro F1 0.734 → 0.965; contradiction F1 0.500 → 0.909 (live Gemini run, prompt `2633a70756cf9410`, see docs/EVALUATION.md) |
 | Round 3 API verification — **production** | `python scripts/verify_round3_production.py https://briefready-ai-production.up.railway.app` | **20/20 passed** (2026-12-27) |
 | Two-session browser E2E — **production** | `node scripts/e2e_clarification.mjs https://briefready-ai-production.up.railway.app` | **23/23 passed** (2026-12-27) |
 | Round 2 API verification — production | `python scripts/verify_production.py https://briefready-ai-production.up.railway.app` | **65/65 passed** |
 | Round 2 legacy browser E2E — production (`/?legacy=1`) | `node scripts/e2e_live.mjs https://briefready-ai-production.up.railway.app` | **27/27 passed** |
 | Responsive mobile/desktop — production | `node scripts/e2e_public_responsive.mjs https://briefready-ai-production.up.railway.app` | **16/16 passed** |
-| Persistence across a service restart — production | create project + link → `railway redeploy` → verify | project, brief version, client link and round survived |
+| Persistence across a service restart — production | create project + link → `railway redeploy` / `railway restart` → verify | project, brief version, client link and round survived (both tests) |
+| Edge-case sweep — production | `/tmp` audit script (not committed) | **28/28 passed** (inputs, uploads, ownership, link isolation, partial answers, rounds, idempotency, concurrency) |
 | Live multimodal smoke — production (real Gemini) | PDF, screenshot OCR, DOCX, transcript uploads | all completed with page/paragraph/table/speaker provenance |
-| Semantic evaluation (cached verdicts re-run) | `scripts/evaluate_semantic.py` | identical numbers (held-out accuracy 0.667 → 0.900) |
+| Semantic evaluation (cached verdicts re-run) | `scripts/evaluate_semantic.py` | identical numbers (held-out accuracy 0.767 → 0.967) |
+| New-developer check | fresh `git clone` → venv → install → `alembic upgrade head` → `pytest` → `uvicorn`; `npm install && npm run build && npm test` | 232 backend tests, 41 frontend tests, build OK; found and fixed the missing `data/` directory on a fresh clone |
 
 Details, inventory and known gaps: [docs/TESTING.md](docs/TESTING.md).
 
@@ -366,12 +373,15 @@ Honest limitations are listed in [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Known limitations (stated honestly)
 
-- **Semantic verifier and ambiguous quality words.** On the held-out evaluation the Gemini verifier rated vague
-  adjectives ("sleek", "user-friendly", "affordable") as supported; the deterministic vague-term lexicon still
-  marks those requirements unclear in the product, but the semantic verifier alone does not catch this class.
+- **Support and clarity are separate.** Vague wishes/meta statements ("make it sleek and classy") are reported as
+  `uncertain` clarity, not `not_entailed`; the Gemini verifier returns a separate `clarity` field (`clear` / `vague`)
+  and vague clarity downgrades as `semantic_uncertain`. A borderline adjective in a concrete statement ("must be
+  accurate") can still be judged vague — that is the one hybrid miss on the held-out split.
 - **Semantic evaluation is a curated 60-case benchmark** (30 dev + 30 held-out), written for this project; it is not
-  a claim of general accuracy. Gemini output is non-deterministic; cached verdicts make the reported numbers
-  reproducible. Live hybrid evaluation added ~2–4 s per case (mean 4.1 s / p95 5.6 s on the test split).
+  a claim of general accuracy. The held-out split was re-run live during the final audit with the clarity prompt
+  (earlier prompt: baseline 0.667 / hybrid 0.900; final: 0.767 / 0.967), so it is no longer a pristine untouched
+  split. Gemini output is non-deterministic; cached verdicts make the reported numbers reproducible. Live hybrid
+  evaluation added ~3.6–4.1 s per case (p95 6.3–7.2 s).
 - **Scanned PDFs** rely on Gemini vision OCR; if OCR is unavailable or fails, the upload is rejected with a clear
   message rather than guessing. Image provenance is text-only — no image-region coordinates are claimed.
 - **Transcript speaker detection** is pattern-based (speaker labels at line starts); untimed or unlabelled

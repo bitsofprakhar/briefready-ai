@@ -230,7 +230,10 @@ Errors: `422 invalid_input`, `413 input_too_large` / `file_too_large` / `payload
   "analysis_id": "…", "analysis_status": "completed",   // none | queued | running | completed | failed | interrupted
   "analysis_version": 2, "analysis_error": null,
   "analysis": { /* AnalysisResponse (Round 2 fields + sources[], analysis_version, clarification_context,
-                   Requirement.semantic_checks[], Requirement.stable_key, EvidenceSpan provenance fields,
+                   Requirement.semantic_checks[] ({relation: entails|contradicts|not_entailed|uncertain, optional,
+                   confidence, explanation, method: rules|ai}; support and clarity are separate: vague wording is
+                   reported as relation=uncertain + flag semantic_uncertain, never semantic_not_entailed),
+                   Requirement.stable_key (sha1 of source + quote), EvidenceSpan provenance fields,
                    Contradiction.source_a_id/source_b_id/source_a_label/source_b_label, detected_by: rules|ai|both|semantic */ },
   "sources": [ { "id": "…", "kind": "pdf", "label": "brief.pdf", "char_count": 1200, "status": "active",
                  "meta": { "page_count": 2, "ocr_used": false }, "created_at": "…" } ],
@@ -266,7 +269,7 @@ Question statuses: `pending` (not shared), `shared`, `answered`, `under_review`,
 | `GET /api/projects/{id}/briefs/{version_id}` | Version with `markdown`. |
 | `PATCH /api/projects/{id}/brief` | `{ base_version_id, title, markdown }` → new `manual_edit` version; `409 version_conflict` with `details.current_version_id` if the base is stale. |
 | `POST /api/projects/{id}/briefs/{version_id}/apply` | Makes a `pending_review` version current. |
-| `GET /api/projects/{id}/changes` | `{ from_version, to_version, added[], removed[], changed[], new_contradictions }` between the two latest completed analyses. |
+| `GET /api/projects/{id}/changes` | `{ from_version, to_version, added[], removed[], changed[], new_contradictions }` between the two latest completed analyses. Requirements are matched by evidence key (`stable_key` = source + quote), quote containment or overlapping evidence spans, so a reworded title is not reported as removed + added. |
 
 ## Clarification rounds and links
 

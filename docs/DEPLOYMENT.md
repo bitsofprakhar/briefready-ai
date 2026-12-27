@@ -35,7 +35,7 @@ Public user ── HTTPS (443) ──► Railway edge (TLS, *.up.railway.app)
 | Health check | `GET /api/health` | Configured as the Railway healthcheck path (120 s window). |
 | Region | Southeast Asia (Singapore) | Closest Railway region to India; `railway scale southeast-asia=1`. |
 | Domain | `briefready-ai-production.up.railway.app` | Railway-generated `*.up.railway.app` domain, trusted HTTPS, HTTP → HTTPS 301 at the edge. No custom domain, no DuckDNS. |
-| Config as code | `railway.toml` | Builder `DOCKERFILE`, healthcheck path, restart policy, 1 replica. (Railway also stores these settings on the service instance.) |
+| Config as code | `.railway/railway.ts` (IaC) | Builder `DOCKERFILE`, dockerfile `Dockerfile`, healthcheck `/api/health` (120 s), 1 replica, `ON_FAILURE` restarts, sleep when idle, and the volume `briefready-ai-volume` (asia-southeast1-eqsg3a, 500 MB) mounted at `/app/data`. Variables are unmanaged (set as service variables). The old `railway.toml` was retired on 2026-12-27 after `railway config apply` stored the settings on the platform. |
 | Secrets | Railway service variables | `GEMINI_API_KEY` is set as a service variable (backend-only, never baked into the image or frontend bundle). |
 
 ## 2. Railway project layout
@@ -226,9 +226,13 @@ automatic Let's Encrypt HTTPS. The single-service Railway image does not use Cad
 - `backend/Dockerfile` (local Compose): same entrypoint.
 - `docker-compose.yml`: adds `DATABASE_URL` (default `sqlite:////app/data/briefready.db`), `SEMANTIC_VERIFICATION_ENABLED`,
   `OCR_ENABLED` and the named volume `briefready_data` mounted at `/app/data`.
-- `railway.toml`: still `DOCKERFILE` builder, `/api/health` healthcheck, 1 replica. The Railway CLI warns that
-  Config as Code is deprecated and existing files work until **2027-01-01** — verify the settings still apply
-  after that date or migrate to `.railway/railway.ts` / the dashboard.
+- **Configuration is now infrastructure as code** (`.railway/railway.ts`, generated with `railway config migrate`
+  and corrected to declare the existing volume, then applied with `railway config apply`; the plan was
+  “0 to add, 1 to change, 0 to destroy” and the volume was preserved). The deprecated `railway.toml` was removed;
+  the CLI deprecation warning is gone. `railway config plan` reports the configuration is up to date.
+  - Reproduce locally: `npm install` (root `package.json` pins the `railway` IaC SDK) then `railway config plan`.
+  - **Do not** run `railway config apply` without first running `railway config plan` and confirming the plan does
+    not touch the volume: the volume is declared in `.railway/railway.ts` so a plan keeps it attached.
 
 ## R3.2 Persistence options on Railway (choose before deploying)
 

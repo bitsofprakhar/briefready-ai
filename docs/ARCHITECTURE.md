@@ -278,8 +278,10 @@ placeholder returned by the model is restored to the right value before locating
 - **Contradictions:** rule checks run within each source and across sources
   (`detect_rule_contradictions_multi`); AI-proposed contradictions must verify in their sources; semantic
   contradictions must cite verified quotes and are deduplicated by evidence-span overlap.
-- **Stable keys:** each requirement gets `stable_key = sha1(source_id | normalized title | normalized quote)`;
-  the UI version-diff endpoint (`/changes`) uses it to report added/removed/changed requirements.
+- **Stable keys:** each requirement gets `stable_key = sha1(source_id | normalized quote)` (evidence-based, not the
+  model's title, so a reworded title keeps its identity; the title is only a fallback when there is no quote). The
+  version-diff endpoint (`/changes`) matches requirements by key, quote containment or overlapping evidence spans
+  and reports added/removed/changed requirements.
 - **Supersession:** when a client clarification answer resolves a contradiction (explicitly chooses a side),
   `resolved_statements_for_project` collects the original statements; `validate_extraction_multi` then drops
   contradictions built only from them and records a `contradiction_resolved_by_client` note. Semantic
@@ -369,15 +371,22 @@ Key decisions:
 
 See [docs/EVALUATION.md](EVALUATION.md) for the full description, dataset and measured results. Summary:
 
+- **Support and clarity are separate concepts.** `relation` answers “does the evidence support the meaning of the
+  claim?”; `clarity` answers “is the requirement specific enough to act on?”.
 - `deterministic_semantic_check(claim, quote, source_text)` → `SemanticCheck(relation, confidence, optional,
   explanation, method='rules')`: bigram/phrase support, paraphrase groups, stem matching, polarity mismatch,
-  optional wording, uncertainty bands.
+  optional wording, uncertainty bands. Vague wishes and meta statements (“make it sleek and classy”) return
+  `uncertain` (support unknown), never `not_entailed`; a requirement already flagged `vague_wording` is likewise
+  reported as clarity-uncertain.
 - `SemanticVerifier` (Gemini) batches up to `SEMANTIC_MAX_CHECKS` candidates per analysis, uses the existing
   model + fallback chain, caches verdicts in an LRU keyed by model + prompt hash, and re-verifies every
-  requirement quote before applying a verdict.
+  requirement quote before applying a verdict. Its structured output carries `clarity: "clear" | "vague"` separately
+  from `relation`; `clarity="vague"` with a supported claim becomes `uncertain` (needs clarification).
 - Integration (`apply_semantic_verification`): downgrade-only. Flags: `optional_suggestion`,
-  `semantic_contradiction`, `semantic_not_entailed`, `semantic_uncertain`; model contradictions require verified
-  quotes and are deduplicated. Failure degrades to the deterministic result with a warning.
+  `semantic_contradiction`, `semantic_not_entailed`, `semantic_uncertain` (clarity/vague or uncertain meaning);
+  a client answer that resolved a contradiction (explicitly chose a side) is the client's latest word and is not
+  flagged against the superseded statement; model contradictions require verified quotes and are deduplicated by
+  span overlap and against resolved statements. Failure degrades to the deterministic result with a warning.
 
 ## 16. Multimodal ingestion
 

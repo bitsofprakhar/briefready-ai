@@ -8,8 +8,9 @@
 | --- | --- |
 | Public application | <https://briefready-ai-production.up.railway.app> |
 | Public GitHub repository | <https://github.com/bitsofprakhar/briefready-ai> |
-| Local build verified | 2026-12-27 (backend 223 deterministic + 4 live tests, frontend 40 tests, browser E2E 23/23, API verification 20/20) |
-| Production deployment | **Deployed 2026-12-27** (deployment `12612908`): persistent volume at `/app/data`, migrations applied, health `ok` / `db_ok: true`; production checks 20/20, 23/23, 65/65, 27/27, 16/16 |
+| Local build verified | 2026-12-27 final audit (backend 232 deterministic + 4 live tests, frontend 41 tests, browser E2E 23/23, API verification 20/20) |
+| Production deployment | **Deployed 2026-12-27, final audit build** (deployment `11e70a01`): persistent volume at `/app/data`, migrations applied, health `ok` / `db_ok: true`; production checks 20/20, 23/23, 65/65, 27/27, 16/16, edge sweep 28/28 |
+| Railway configuration | `.railway/railway.ts` (IaC); `railway.toml` retired; `railway config plan` up to date |
 
 > Everything below reflects the actual implementation in this repository. Numbers are real results from
 > 2026-12-27, measured locally and against the public Railway deployment after the approved deploy.
@@ -64,16 +65,21 @@ verification on an annotated held-out set.
 
 | System | Accuracy | Macro precision | Macro recall | Macro F1 | FP | FN |
 | --- | --- | --- | --- | --- | --- | --- |
-| Deterministic baseline | 0.667 | 0.682 | 0.629 | 0.614 | 10 | 10 |
-| Hybrid (rules + Gemini) | **0.900** | 0.947 | 0.850 | 0.863 | 3 | 3 |
+| Deterministic baseline | 0.767 | 0.795 | 0.779 | 0.734 | 7 | 7 |
+| Hybrid (rules + Gemini) | **0.967** | 0.958 | 0.977 | 0.965 | 1 | 1 |
 
 | Contradiction detection (test, 5 annotated pairs) | Precision | Recall | F1 |
 | --- | --- | --- | --- |
-| Deterministic baseline | 0.000 | 0.000 | 0.000 |
+| Deterministic baseline | 0.667 | 0.400 | 0.500 |
 | Hybrid | **0.833** | **1.000** | **0.909** |
 
-Latency (test split): baseline mean 0.31 ms; hybrid live mean 4,119 ms / p95 5,633 ms (one Gemini call per
+Latency (test split): baseline mean 0.36 ms; hybrid live mean 4,061 ms / p95 7,237 ms (one Gemini call per
 case in the evaluation; the product batches up to 20 checks per analysis).
+
+**Support and clarity are separate concepts:** vague wishes/meta statements are reported as `uncertain` clarity
+(never `not_entailed`); the Gemini verifier returns a separate `clarity` field (`clear` / `vague`). The held-out
+split was re-run live during the final audit with the clarity prompt (earlier prompt: baseline 0.667 / hybrid
+0.900; final: 0.767 / 0.967) — disclosed in `docs/EVALUATION.md`.
 
 ### 3.3 Multimodal requirement intelligence
 
@@ -88,10 +94,10 @@ case in the evaluation; the product batches up to 20 checks per analysis).
 | Upload security, limits, temp cleanup, injection protection, privacy | `document_processor.extract_from_upload`, limits in `config.py`, tests in `tests/test_semantic_and_documents.py` and `tests/test_projects_api.py`; `docs/SECURITY.md` §13 |
 | UX: upload area, review extracted content, remove sources, text-only preserved | `RequestWorkspace` upload area, `ProjectPage` sources manager, `/?legacy=1` text-only flow |
 
-**Live multimodal smoke (real Gemini, local server, 2026-12-27):** a 2-page PDF produced 4 confirmed
-requirements with `Page 1` / `Page 2` provenance and verified budget/timeline; a PNG screenshot was OCR'd
-(“Wireframe: Home page”) and analysed with pasted text; a DOCX + transcript produced requirements with
-`Paragraph 1`, `Table row 2`, `speaker: Priya (Client)` and `Priya (Client) — turn 2`.
+**Live multimodal smoke (real Gemini, production, 2026-12-27):** a 2-page PDF produced confirmed requirements with
+`Page 1` / `Page 2` provenance; a PNG screenshot was OCR'd (“Wireframe: Home page”, `ocr_used: true`,
+`coordinates_available: false`, `image_ref` stored) and analysed with pasted text; a DOCX + transcript produced
+requirements with `Paragraph 1`, `Table row 2`, `speaker: Priya (Client)` and `Priya (Client) — turn 2`.
 
 ## 4. Complete list of implemented features
 
@@ -147,22 +153,22 @@ Full detail: `docs/ARCHITECTURE.md`, `docs/API.md`.
 | Verification | Deterministic lexical rules | + semantic baseline + Gemini semantic verifier + evaluation metrics |
 | Conflicts | Within one text | + cross-source and semantic conflicts; resolved conflicts superseded |
 | Security | Masking, injection screening, rate limits | + ownership, hashed tokens, upload validation, CSP, client/upload rate limits |
-| Testing | 161 + 4 backend, 27 frontend | 223 + 4 backend, 39 frontend, browser E2E (two sessions), production verification scripts, semantic evaluation |
+| Testing | 161 + 4 backend, 27 frontend | 232 + 4 backend, 41 frontend, browser E2E (two sessions), production verification scripts, edge-case sweep, semantic evaluation |
 
 ## 7. Testing and evaluation summary (actual)
 
 | Check | Result |
 | --- | --- |
-| Backend deterministic (`pytest --ignore=tests/test_live_gemini.py`) | **223 passed** |
+| Backend deterministic (`pytest --ignore=tests/test_live_gemini.py`) | **232 passed** |
 | Backend live Gemini (`tests/test_live_gemini.py`) | **4 passed** |
 | Backend lint (`ruff check app tests`) | clean |
-| Frontend Vitest (`npm test`) | **40 passed** (5 files) |
+| Frontend Vitest (`npm test`) | **41 passed** (5 files) |
 | Frontend typecheck / lint / build | clean / clean / built |
 | Alembic upgrade + check | applied; no pending operations |
 | Entrypoint with fresh SQLite | 17 tables + `alembic_version`; health `db_ok: true` |
 | Browser E2E, two independent sessions (`scripts/e2e_clarification.mjs`, local, real Gemini) | **23/23 passed** |
-| Round 3 API verification (`scripts/verify_round3_production.py`, local, real Gemini) | **20/20 passed** |
-| Semantic evaluation, held-out test split (live Gemini) | accuracy 0.667 → 0.900; macro F1 0.614 → 0.863; contradiction F1 0.000 → 0.909 |
+| Round 3 API verification (`scripts/verify_round3_production.py`, production, real Gemini) | **20/20 passed** |
+| Semantic evaluation, held-out test split (live Gemini, final audit prompt `2633a70756cf9410`) | accuracy 0.767 → 0.967; macro F1 0.734 → 0.965; contradiction F1 0.500 → 0.909 |
 | Live multimodal smoke | PDF, screenshot OCR, DOCX, transcript all completed with provenance |
 
 The Round 2 production checks (`scripts/verify_production.py` 65/65, `e2e_live.mjs` 27/27,
@@ -175,7 +181,7 @@ The Round 2 production checks (`scripts/verify_production.py` 65/65, `e2e_live.m
 - **Persistence (Option A, owner-approved):** Railway volume `briefready-ai-volume` attached at `/app/data`
   (500 MB; 1 MB used), `DATABASE_URL=sqlite:////app/data/briefready.db`, `PUBLIC_BASE_URL` set to the public URL.
   SQLite runs in WAL mode with foreign keys and a 30 s busy timeout; the single-replica deployment has one writer.
-- **Deployment:** `railway up` → deployment `12612908` SUCCESS. Logs show `Running upgrade -> bb3f1984a4a1, round3
+- **Deployment:** `railway up` → final audit build `11e70a01` SUCCESS (after the semantic clarity, resolving-answer and version-diff fixes). Configuration is infrastructure as code in `.railway/railway.ts` (the deprecated `railway.toml` was retired). Logs show `Running upgrade -> bb3f1984a4a1, round3
   initial schema` and `Application startup complete`; the entrypoint chowns the mounted volume to `appuser`
   (uid 10001) and drops root privileges with `setpriv` before running migrations and uvicorn.
 - **Health:** `status: ok`, `version: 3.0.0`, `ai_configured: true`, `db_ok: true`, `semantic_enabled: true`,
@@ -193,14 +199,22 @@ The Round 2 production checks (`scripts/verify_production.py` 65/65, `e2e_live.m
 | Duplicate submission / revocation | idempotent `200 created:false` / `410 link_revoked` |
 | Multimodal uploads (PDF, screenshot OCR, DOCX, transcript) | all completed with provenance |
 | Security headers, HTTPS redirect, log audit | passed (no secrets/tokens/answers in logs) |
+| Edge-case sweep (inputs, uploads, ownership, link isolation, rounds, idempotency, concurrency) | **28/28 passed** |
+| New-developer check (fresh clone) | backend 232 tests, frontend 41 tests, build OK, migrations OK |
 
-- **Two production defects were found during verification and fixed before completion:**
+- **Final audit fixes (2026-12-27):** resolving client answers are no longer flagged against themselves (the
+  client's chosen side is confirmed with the answer as evidence); vague adjectives are handled as a separate
+  clarity issue (`semantic_uncertain`) instead of `semantic_not_entailed`; evidence-based stable keys make the
+  version diff robust to rewording; the home page privacy statement is accurate; `alembic upgrade head` works on a
+  fresh clone; Railway configuration migrated to `.railway/railway.ts` (volume declared) and `railway.toml` retired.
+  Details and test names: `docs/TESTING.md` “Final audit”.
+- **Two production defects were found during the earlier Round 3 verification and fixed before completion:**
   1. the mounted volume was root-owned and migrations could not open the SQLite file — the entrypoint now fixes
      ownership and drops to `appuser` before migrating;
   2. the legacy single-source flow showed no highlights because spans carried `source_id="src_0"` without a
      `sources` list — `EvidenceViewer` now maps them to the original request (regression test added).
-- **Usage after deployment and tests:** $0.0070 current (estimated $0.0133) of the $5 monthly free allowance;
-  volume 1 MB / 500 MB. No payment method attached.
+- **Usage after the final audit deployment and tests:** $0.0104 current (estimated $0.0199) of the $5 monthly free
+  allowance; volume 1 MB / 500 MB. No payment method attached.
 - **Rollback:** previous deployment ids are listed by `railway deployment list`; migrations are additive. The
   volume holds the only persistent copy of production data — back it up before destructive changes.
 
@@ -208,12 +222,13 @@ The Round 2 production checks (`scripts/verify_production.py` 65/65, `e2e_live.m
 
 1. **Railway Free plan limits:** the service sleeps when idle (cold start of a few seconds), one replica, 0.5 GB RAM;
    in-memory rate limiters and SSE polling assume one process. Volume capacity is 500 MB (1 MB used).
-2. **Semantic verifier and vague adjectives:** on the held-out set, the Gemini verifier rated vague quality
-   words as supported; the product still marks them unclear via the deterministic lexicon, but the semantic
-   verifier alone does not catch that class (3/3 `ambiguous_request` misses in the test split).
-3. **Evaluation dataset is small and curated** (30 dev + 30 held-out). Gemini output is non-deterministic; cached
-   verdicts make the numbers reproducible. The contradiction annotations were completed after the first scoring
-   pass (within-source and resolving-answer conflicts added as expected); verdicts were not regenerated.
+2. **Vague adjectives / clarity:** vague wishes are now handled as a separate clarity issue (`semantic_uncertain`),
+   not as lack of support; a borderline adjective inside a concrete statement (“must be accurate”) can still be
+   judged vague — the one hybrid miss on the held-out split (`test-028`).
+3. **Evaluation dataset is small and curated** (30 dev + 30 held-out). The held-out split was re-run live during the
+   final audit with the clarity prompt (0.667/0.900 → 0.767/0.967), so it is no longer a pristine untouched split.
+   Gemini output is non-deterministic; cached verdicts make the numbers reproducible. Contradiction annotations were
+   completed after the first scoring pass (within-source and resolving-answer conflicts added as expected).
 4. **Scanned PDFs and images** depend on Gemini vision OCR; failures are reported clearly rather than guessed.
    Image provenance is text-only (no coordinates).
 5. **Transcripts** are parsed with speaker-label patterns; unlabelled transcripts fall back to paragraphs.

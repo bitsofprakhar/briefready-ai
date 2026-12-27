@@ -302,14 +302,14 @@ Environment: Windows 11, Python 3.12.6, Node 26.2, Chrome (Playwright via `scrip
 
 | Check | Command | Actual result |
 | --- | --- | --- |
-| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **223 passed** |
+| Backend deterministic tests | `cd backend && .venv/Scripts/python -m pytest --ignore=tests/test_live_gemini.py` | **232 passed** |
 | Backend live Gemini tests | `cd backend && .venv/Scripts/python -m pytest tests/test_live_gemini.py` | **4 passed** |
 | Backend lint | `cd backend && .venv/Scripts/python -m ruff check app tests` | **All checks passed** |
-| Frontend tests | `cd frontend && npm test` | **40 passed** in 5 files (39 at first; +1 legacy-highlight regression test after production testing) |
+| Frontend tests | `cd frontend && npm test` | **41 passed** in 5 files (39 → 40 legacy-highlight regression → 41 privacy-statement regression) |
 | Frontend typecheck / lint / build | `npm run typecheck && npm run lint && npm run build` | clean / clean / built |
 | Alembic migration | `alembic upgrade head` + `alembic check` | upgrade applied; "No new upgrade operations detected" |
 | Container entrypoint | `sh backend/entrypoint.sh` with a fresh SQLite file | migration ran, 17 tables + `alembic_version`, `/api/health` `db_ok: true` |
-| Semantic evaluation | `scripts/evaluate_semantic.py` | baseline vs hybrid, see [EVALUATION.md](EVALUATION.md) — held-out: accuracy 0.667 → 0.900, contradiction F1 0.00 → 0.909 |
+| Semantic evaluation | `scripts/evaluate_semantic.py` | baseline vs hybrid, see [EVALUATION.md](EVALUATION.md) — held-out (final audit, prompt `2633a70756cf9410`): accuracy 0.767 → 0.967, macro F1 0.734 → 0.965, contradiction F1 0.500 → 0.909 |
 | Two-session browser E2E (local server, real Gemini) | `node scripts/e2e_clarification.mjs http://127.0.0.1:8011` | **23/23 passed** |
 | Round 3 API verification (local server, real Gemini) | `python scripts/verify_round3_production.py http://127.0.0.1:8011` | **20/20 passed** |
 | Live multimodal smoke (real Gemini) | PDF, screenshot OCR, DOCX, transcript | all completed; provenance verified |
@@ -452,7 +452,7 @@ Target: **https://briefready-ai-production.up.railway.app** — Round 3 build `1
 | Multimodal (production, real Gemini) | PDF, PNG screenshot OCR, DOCX + transcript via `POST /api/projects` | all completed; provenance: `pdf salon-brief.pdf Page 1/2`, `image Screenshot: wireframe.png` (OCR, no coordinates), `docx notes.docx Paragraph 1 / Table row 2/3`, transcript speaker turns |
 | Security headers (production) | `curl -sI <url>/` | CSP, COOP `same-origin`, HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; HTTP → HTTPS 301 |
 | Logs | `railway logs` grep for keys/tokens/answers | 0 matches |
-| Semantic evaluation (re-run, cached verdicts) | `scripts/evaluate_semantic.py --split both --system hybrid` | identical to `docs/EVALUATION.md` (held-out accuracy 0.667 → 0.900; contradiction F1 0.000 → 0.909) |
+| Semantic evaluation (re-run, cached verdicts) | `scripts/evaluate_semantic.py --split both --system hybrid` | at the time of the first deploy: held-out accuracy 0.667 → 0.900, contradiction F1 0.000 → 0.909. **Superseded by the final audit numbers below** (0.767 → 0.967; 0.500 → 0.909). |
 
 Production defects found and fixed during verification:
 
@@ -467,4 +467,70 @@ Production defects found and fixed during verification:
    (`ProjectFlow.test.tsx`); `e2e_live.mjs` 27/27 after redeploy.
 
 Local regression re-run after these fixes: backend 223 deterministic + 4 live passed, Ruff clean, frontend 40 passed,
-typecheck/lint/build clean.
+typecheck/lint/build clean. (Final audit counts: 231 backend deterministic, 41 frontend — see below.)
+
+
+---
+
+# Final audit (2026-12-27, after the production deployment)
+
+A full audit was run against the deployed Round 3 build. Results below are actual.
+
+## Final audit summary
+
+| Check | Result |
+| --- | --- |
+| Backend deterministic | **232 passed** (229 after audit fixes + 2 version-diff tests + 1 schema-stamp test) |
+| Backend live Gemini | **4 passed** |
+| Ruff | clean |
+| Frontend Vitest | **41 passed** (5 files) |
+| Frontend typecheck / lint / build | clean / clean / built |
+| Semantic evaluation, cached re-run | identical to live (held-out accuracy 0.767 → 0.967) |
+| Production `verify_round3_production.py` | **20/20** |
+| Production `e2e_clarification.mjs` (two sessions) | **23/23** |
+| Production `verify_production.py` | **65/65** |
+| Production `e2e_live.mjs` (legacy `/?legacy=1`) | **27/27** |
+| Production `e2e_public_responsive.mjs` | **16/16** |
+| Production edge-case sweep (not committed script) | **28/28** |
+| Production multimodal smoke (PDF, image OCR, DOCX, transcript) | all completed with provenance; OCR text and `image_ref` stored |
+| Persistence across `railway redeploy` and `railway restart` | project, brief version, client link and round survived |
+| New-developer check from a fresh `git clone` | backend 232 tests, frontend 41 tests, build OK, `alembic upgrade head` OK (also after starting the app first), uvicorn starts (degraded health without a key) |
+
+## Bugs found and fixed during the final audit
+
+| Bug | Where | Fix | Test |
+| --- | --- | --- | --- |
+| A client answer that resolved a contradiction was flagged `negation_without_evidence` and `semantic_contradiction` against itself, so the client’s chosen side never became confirmed scope | `validation_engine.py`, `semantic_engine.py` | Resolving-answer sources are excluded from those flags; contradictions remain superseded | `test_client_answer_that_resolved_a_contradiction_is_not_flagged_against_itself` |
+| Vague wishes/meta statements were reported as `semantic_not_entailed` (support) by the lexical baseline | `semantic_engine.py` | Vague/meta quotes are `uncertain` (support unknown); clarity is tracked separately | `test_vague_wish_is_uncertain_clarity_not_unsupported`, `test_meta_statement_about_wording_is_uncertain_clarity` |
+| Gemini verifier conflated clarity with support | `semantic_engine.py` | Separate `clarity` field (`clear`/`vague`); vague clarity downgrades as `semantic_uncertain`; prompt updated | `test_ai_clarity_vague_downgrades_while_support_is_recorded_as_entails`, `test_ai_clarity_clear_keeps_concrete_requirement_confirmed` |
+| Version diff reported reworded requirements as removed + added | `validation_engine.py` (`make_stable_key`), `routes/projects.py` (`/changes`) | Stable key from source + quote; diff matches by key, quote containment or overlapping spans | `test_stable_key_depends_on_evidence_not_title`, `test_changes_endpoint_matches_rewording_and_quote_containment` |
+| Home page claimed “Nothing is stored on our servers” | `RequestWorkspace.tsx` | “Saved to your private project · raw files never stored” | `home page does not claim that nothing is stored` |
+| Outdated stateless claims at the top of API/ARCHITECTURE/SECURITY/DEPLOYMENT docs | docs | Marked Round 2 text as legacy; current behaviour described | — |
+| `alembic upgrade head` failed on a fresh clone (missing `backend/data/`) | `app/alembic/env.py` | Creates the SQLite parent directory | new-developer check |
+| Starting the app before migrations left `alembic_version` empty, so `alembic upgrade head` / `alembic check` failed (“Target database is not up to date”) | `app/db.py` (`init_db`) | Tables created by `init_db` are stamped with the Alembic head revision; both startup orders verified | `test_init_db_stamps_alembic_head_so_later_migrations_work` |
+| `railway.toml` deprecated (CLI warning; platform config null) | `.railway/railway.ts` | Migrated to IaC, declared the volume (plan: 0 add, 1 change, 0 destroy), applied, removed `railway.toml` | `railway config plan` → up to date |
+
+## Semantic evaluation — final numbers (held-out test split, 30 cases, live Gemini)
+
+| System | Accuracy | Macro P | Macro R | Macro F1 | FP | FN |
+| --- | --- | --- | --- | --- | --- | --- |
+| Deterministic baseline | 0.767 | 0.795 | 0.779 | 0.734 | 7 | 7 |
+| Hybrid (rules + Gemini) | **0.967** | 0.958 | 0.977 | 0.965 | 1 | 1 |
+
+Contradiction detection (5 annotated pairs): baseline P 0.667 / R 0.400 / F1 0.500; hybrid P 0.833 / R 1.000 / F1 0.909.
+Latency: baseline 0.36 ms mean; hybrid live 4,061 ms mean / 7,237 ms p95; cached 0.35 ms. Full detail and the
+iteration disclosure are in [EVALUATION.md](EVALUATION.md).
+
+## Audit notes (not bugs)
+
+- The per-IP creation limit (10/min) triggers during rapid automated testing (expected protection; the audit script
+  waited out the window).
+- After revalidation, round creation with a question id from the previous analysis returns `422 question_not_in_round`
+  (correct — the current analysis has new question rows).
+- Concurrent submissions with the same `Idempotency-Key` produced `[202, 409, 409, 409]` (one accepted, the rest
+  conflict because the payload text differed slightly; identical payloads replay `200 created:false`).
+- Railway `restart` via the CLI blocks after issuing the restart in this environment; the service restarted
+  (log `service_start`) and the persistence check passed.
+- The service sleeps when idle on the Free plan; a health request after idle returned `200` in 370 ms when the
+  instance was still awake (wake-up when actually sleeping was not measured separately).
+- Docker Desktop was not running, so the image was built by Railway on deploy, not locally.

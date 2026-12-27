@@ -409,3 +409,29 @@ multimodal uploads, agents, unrelated integrations, automatic clarification re-a
 - **Legacy flow:** `POST /api/analyze` unchanged; the UI default is now project-backed, the stateless flow remains at `/?legacy=1`.
 - **Tests:** Round 2 App tests now target `/?legacy=1`; behaviour coverage is unchanged and 12 new frontend tests cover the project/client flows.
 - **Production (2026-12-27):** Option A approved — volume `briefready-ai-volume` at `/app/data`, `DATABASE_URL=sqlite:////app/data/briefready.db`; entrypoint drops from root to `appuser` after fixing volume ownership; deployed with `railway up`; all production checks passed; same public URL; Free plan unchanged.
+
+---
+
+## 2026-12-27 — Final audit (after production deployment)
+
+### Audit findings fixed
+
+- [x] **Resolving client answers:** a client answer that resolved a contradiction was flagged `negation_without_evidence` and `semantic_contradiction` against itself, so the chosen side never became confirmed scope. Fixed: resolving-answer sources are excluded; the client's chosen side is now confirmed with the answer as evidence; contradictions remain cleared. Verified in production (bakery sample: “Order submission without onsite payment” confirmed, 0 contradictions).
+- [x] **Semantic support vs clarity:** vague wishes/meta statements are no longer `semantic_not_entailed`; the lexical baseline reports them `uncertain` (support unknown), and the Gemini verifier returns a separate `clarity` field (`clear`/`vague`). Vague clarity downgrades as `semantic_uncertain` (needs clarification). 6 new tests.
+- [x] **Version diff:** stable keys are derived from source + quote (not the model's title); `/changes` matches by key, quote containment or overlapping spans. Production re-analysis now reports `added: []`, `removed: []` when nothing changed. 2 new tests.
+- [x] **Privacy statements:** the home page no longer claims “Nothing is stored on our servers” (now “Saved to your private project · raw files never stored”); API/ARCHITECTURE/SECURITY/DEPLOYMENT intros updated and Round 2 stateless text marked legacy. Regression test added.
+- [x] **Fresh-clone bugs:** `alembic upgrade head` failed on a new clone because `backend/data/` did not exist (`app/alembic/env.py` now creates it); and starting the app before migrations left `alembic_version` empty so `alembic check` failed (`init_db` now stamps the head revision). Both startup orders verified; fresh clone: 232 backend tests, 41 frontend tests, build OK, uvicorn starts.
+- [x] **Railway config deprecation:** migrated `railway.toml` to IaC `.railway/railway.ts` (service + existing volume declared), plan “0 to add, 1 to change, 0 to destroy” (volume preserved), applied, retired `railway.toml`; CLI deprecation warning gone; `railway config plan` reports up to date. Root `package.json` pins the `railway` IaC SDK. Settings verified after apply: sleep when idle, 1 replica, `ON_FAILURE` × 5, free plan, volume attached at `/app/data`.
+- [x] **Evaluation regenerated** with the clarity prompt (`2633a70756cf9410`): held-out baseline 0.767 → hybrid 0.967 (macro F1 0.734 → 0.965); contradiction F1 baseline 0.500 → hybrid 0.909. Cached re-run reproduces the numbers.
+
+### Final audit verification (actual)
+
+- [x] Backend deterministic **232 passed**, live Gemini **4 passed**, Ruff clean
+- [x] Frontend **41 passed**, typecheck/lint/build clean
+- [x] Production after the audit deploy: `verify_round3_production.py` **20/20**, `e2e_clarification.mjs` **23/23**, `verify_production.py` **65/65**, `e2e_live.mjs` **27/27**, `e2e_public_responsive.mjs` **16/16**
+- [x] Production edge-case sweep **28/28** (empty/short/oversized/malformed inputs, unsupported/fake/corrupted uploads, ownership 401/404, cross-project link isolation, partial answers, idempotency replay + 409 conflict, stale question ids rejected, second round, revoked/closed/invalid links, concurrent submissions)
+- [x] Production multimodal smoke (PDF, screenshot OCR, DOCX, transcript) with provenance; OCR text and `image_ref` stored
+- [x] Persistence across `railway redeploy` and `railway restart` (project, brief, client link, round)
+- [x] Production security: CSP/COOP/HSTS/nosniff/frame-deny/no-referrer, HTTP→HTTPS 301, no secrets/tokens/answers in logs
+- [x] Railway usage after audit: **$0.0104** current (estimated $0.0199), soft limit $5, Free plan, volume 1 MB / 500 MB
+- [x] GitHub: pushed to `main`; remote matches local (final hash in the report)
