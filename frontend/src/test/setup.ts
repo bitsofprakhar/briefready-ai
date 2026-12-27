@@ -46,3 +46,8 @@ afterEach(() => {
     // ignore
   }
 });
+
+// jsdom does not implement scrolling; the router scrolls to top on navigation.
+if (!window.scrollTo || String(window.scrollTo).includes("not implemented")) {
+  window.scrollTo = (() => undefined) as typeof window.scrollTo;
+}

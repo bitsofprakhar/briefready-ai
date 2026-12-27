@@ -1,23 +1,154 @@
-import { AlertTriangle, ArrowLeft, Check, CircleDashed, Clock, RefreshCw, ShieldAlert, WifiOff } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, FolderOpen, KeyRound, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { AppHeader } from "./components/AppHeader";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { BriefEditor } from "./pages/BriefEditor";
-import { RequestWorkspace } from "./pages/RequestWorkspace";
-import { PIPELINE_STAGES, useAnalysis } from "./hooks/useAnalysis";
+import { ClientClarificationPage } from "./pages/ClientClarificationPage";
+import { ErrorState, AnalyzingState } from "./pages/AnalyzingState";
+import { ProjectPage } from "./pages/ProjectPage";
+import { RequestWorkspace, type UploadFileItem } from "./pages/RequestWorkspace";
+import { useAnalysis } from "./hooks/useAnalysis";
 import { useHealth } from "./hooks/useHealth";
-import type { ApiError, StageReport } from "./types/analysis";
+import { useRoute } from "./hooks/useRoute";
+import { ApiError, type AnalysisResponse, type ProjectSummary } from "./types/analysis";
+import { createProject, listProjects, recoverProjects, setOwnerKey } from "./services/api";
 
 type Screen = "input" | "analyzing" | "analysis" | "brief";
 
-export default function App() {
+/** Home: request workspace for the persistent project flow, project list and recovery. */
+function HomePage({
+  navigate,
+  onStartAnalysis,
+}: {
+  navigate: (to: string) => void;
+  onStartAnalysis: (text: string, uploads?: UploadFileItem[]) => void;
+}) {
+  const { health, checked } = useHealth();
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [recoverCode, setRecoverCode] = useState("");
+  const [recoverError, setRecoverError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+
+  useEffect(() => {
+    listProjects()
+      .then((res) => setProjects(res.projects))
+      .catch(() => undefined);
+  }, []);
+
+  const recover = async () => {
+    const code = recoverCode.trim();
+    if (!code) {
+      setRecoverError("Paste the project recovery code first.");
+      return;
+    }
+    setRecovering(true);
+    setRecoverError(null);
+    try {
+      const res = await recoverProjects(code);
+      setOwnerKey(code);
+      if (res.projects.length === 1) {
+        navigate(`/projects/${res.projects[0].id}`);
+      } else {
+        setProjects(res.projects);
+        setRecoverCode("");
+      }
+    } catch (err) {
+      setRecoverError(err instanceof ApiError ? (err as ApiError).message : "That recovery code could not be verified.");
+    } finally {
+      setRecovering(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-page px-4 pb-20 pt-8 sm:px-6 lg:px-10">
+      <RequestWorkspace
+        initialText=""
+        maxChars={health?.max_input_chars ?? 12000}
+        health={health}
+        healthChecked={checked}
+        errorMessage={null}
+        onSubmit={onStartAnalysis}
+        allowUploads
+      />
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-2">
+        <section aria-labelledby="sec-projects" data-testid="projects-list">
+          <div className="mb-3 flex items-center gap-2">
+            <FolderOpen className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+            <h2 id="sec-projects" className="font-display text-[21px] text-ink">Your projects on this browser</h2>
+          </div>
+          {projects.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-line-strong bg-paper-raised/60 px-4 py-4 text-[13px] text-ink-muted">
+              Projects you analyse are saved here automatically — no account needed. Refresh or reopen this page to continue where you left off.
+            </p>
+          ) : (
+            <ul className="paper-card divide-y divide-line">
+              {projects.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/projects/${p.id}`)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-paper"
+                    data-testid={`project-${p.id}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[14px] font-medium text-ink">{p.title}</span>
+                      <span className="text-[11.5px] text-ink-muted">
+                        {p.status} · {p.confirmed_count} confirmed · {p.question_count} question(s) · {p.source_count} source(s) ·{" "}
+                        {new Date(p.updated_at).toLocaleString()}
+                      </span>
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="sec-recover" data-testid="recover-section">
+          <div className="mb-3 flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+            <h2 id="sec-recover" className="font-display text-[21px] text-ink">Recover a project on another device</h2>
+          </div>
+          <div className="paper-card px-4 py-4">
+            <p className="text-[13px] leading-relaxed text-ink-soft">
+              Projects are tied to the browser that created them. On another device, paste the project’s recovery code (found under
+              “Recovery code” in the project) to open it here.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <input
+                value={recoverCode}
+                onChange={(e) => setRecoverCode(e.target.value)}
+                placeholder="Paste recovery code"
+                aria-label="Recovery code"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-[12.5px] text-ink focus:border-teal focus:outline-none"
+                data-testid="home-recovery-input"
+              />
+              <button type="button" className="btn-ghost" onClick={() => void recover()} disabled={recovering} data-testid="home-recover-button">
+                {recovering ? "Checking…" : "Open project"}
+              </button>
+            </div>
+            {recoverError && (
+              <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
+                {recoverError}
+              </p>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Legacy stateless flow (POST /api/analyze) — kept for compatibility and direct use. */
+function LegacyFlow({ navigate }: { navigate: (to: string) => void }) {
   const { state, analyze, cancel, reset } = useAnalysis();
   const { health, checked } = useHealth();
   const [screen, setScreen] = useState<Screen>("input");
   const [lastText, setLastText] = useState("");
 
-  // Derive the visible screen from analysis state (no manual stage jumping).
   useEffect(() => {
     if (state.status === "analyzing") setScreen("analyzing");
     else if (state.status === "success" && state.result) setScreen((s) => (s === "brief" ? "brief" : "analysis"));
@@ -38,65 +169,219 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div>
       <AppHeader
         onHome={newRequest}
         onNewAnalysis={screen !== "input" && screen !== "analyzing" ? newRequest : undefined}
         showNew={screen === "analysis" || screen === "brief"}
       />
-
       <main>
-        <AnimatePresence mode="wait">
-          {screen === "input" && (
-            <motion.div key="input" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-              <RequestWorkspace
-                initialText={lastText}
-                maxChars={maxChars}
-                health={health}
-                healthChecked={checked}
-                errorMessage={state.error && state.error.code !== "network_error" ? null : null}
-                onSubmit={startAnalysis}
+        {screen === "input" && (
+          <RequestWorkspace initialText={lastText} maxChars={maxChars} health={health} healthChecked={checked} errorMessage={null} onSubmit={startAnalysis} />
+        )}
+        {screen === "analyzing" && (
+          <>
+            {state.status === "error" && state.error ? (
+              <ErrorState
+                error={state.error}
+                text={state.submittedText || lastText}
+                onRetry={() => startAnalysis(state.submittedText || lastText)}
+                onEdit={() => {
+                  setLastText(state.submittedText || lastText);
+                  reset();
+                  setScreen("input");
+                }}
               />
-            </motion.div>
-          )}
-
-          {screen === "analyzing" && (
-            <motion.div key="analyzing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-              {state.status === "error" && state.error ? (
-                <ErrorState
-                  error={state.error}
-                  text={state.submittedText || lastText}
-                  onRetry={() => startAnalysis(state.submittedText || lastText)}
-                  onEdit={() => {
-                    setLastText(state.submittedText || lastText);
-                    reset();
-                    setScreen("input");
-                  }}
-                />
-              ) : (
-                <AnalyzingState completed={state.completedStages} activeStage={state.activeStage} onCancel={cancel} text={state.submittedText} />
-              )}
-            </motion.div>
-          )}
-
-          {screen === "analysis" && state.result && (
-            <motion.div key="analysis" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-              <AnalysisWorkspace
-                result={state.result}
-                onOpenBrief={() => setScreen("brief")}
-                onNewRequest={newRequest}
-              />
-            </motion.div>
-          )}
-
-          {screen === "brief" && state.result && (
-            <motion.div key="brief" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-              <BriefEditor result={state.result} onBackToAnalysis={() => setScreen("analysis")} onNewRequest={newRequest} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+            ) : (
+              <AnalyzingState completed={state.completedStages} activeStage={state.activeStage} onCancel={cancel} text={state.submittedText} />
+            )}
+          </>
+        )}
+        {screen === "analysis" && state.result && (
+          <LegacyWorkspace
+            result={state.result}
+            onOpenBrief={() => setScreen("brief")}
+            onNewRequest={newRequest}
+            onOpenPersistent={(id) => navigate(`/projects/${id}`)}
+          />
+        )}
+        {screen === "brief" && state.result && (
+          <LegacyBrief result={state.result} onBackToAnalysis={() => setScreen("analysis")} onNewRequest={newRequest} />
+        )}
       </main>
+    </div>
+  );
+}
 
+function LegacyWorkspace({
+  result,
+  onOpenBrief,
+  onNewRequest,
+  onOpenPersistent,
+}: {
+  result: AnalysisResponse;
+  onOpenBrief: () => void;
+  onNewRequest: () => void;
+  onOpenPersistent: (id: string) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const state = await createProject({ text: result.original_request });
+      setSavedId(state.project.id);
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? (err as ApiError).message : "Could not save the project.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div>
+      <div className="mx-auto max-w-page px-4 pt-4 sm:px-6 lg:px-10">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper-raised px-3.5 py-2 text-[12px] text-ink-muted">
+          <span>This analysis was run without saving (stateless mode).</span>
+          {savedId ? (
+            <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => onOpenPersistent(savedId)}>
+              <Check className="h-3.5 w-3.5 text-teal" aria-hidden="true" /> Open saved project
+            </button>
+          ) : (
+            <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => void save()} disabled={saving} data-testid="save-as-project">
+              {saving ? "Saving…" : "Save as project (enables client sharing)"}
+            </button>
+          )}
+        </div>
+        {saveError && <p className="mb-3 text-[12.5px] text-brick">{saveError}</p>}
+      </div>
+      <AnalysisWorkspace result={result} onOpenBrief={onOpenBrief} onNewRequest={onNewRequest} />
+    </div>
+  );
+}
+
+function LegacyBrief({ result, onBackToAnalysis, onNewRequest }: { result: AnalysisResponse; onBackToAnalysis: () => void; onNewRequest: () => void }) {
+  return <BriefEditor result={result} onBackToAnalysis={onBackToAnalysis} onNewRequest={onNewRequest} />;
+}
+
+export default function App() {
+  const route = useRoute();
+  const { path, navigate, params } = route;
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<ApiError | null>(null);
+  const [pendingText, setPendingText] = useState("");
+  const [pendingUploads, setPendingUploads] = useState<UploadFileItem[]>([]);
+
+  const startPersistent = async (text: string, uploads?: UploadFileItem[]) => {
+    setPendingText(text);
+    setPendingUploads(uploads || []);
+    setCreateError(null);
+    setCreating(true);
+    try {
+      const transcriptFiles = (uploads || []).filter((u) => u.transcript).map((u) => u.file.name);
+      const state = await createProject({
+        text,
+        files: uploads?.map((u) => u.file),
+        transcriptFiles: transcriptFiles.length > 0 ? transcriptFiles : undefined,
+      });
+      setCreating(false);
+      navigate(`/projects/${state.project.id}`);
+    } catch (err) {
+      setCreating(false);
+      if (err instanceof ApiError) setCreateError(err);
+      else setCreateError(new ApiError(0, { code: "network_error", message: "Could not reach the service.", retryable: true, details: {} }));
+    }
+  };
+
+  // /c/:token — public client clarification page (no owner chrome).
+  if (params.token) {
+    return <ClientClarificationPage token={params.token} />;
+  }
+
+  // /recover?code=... — validate a recovery code and open the project.
+  if (path.startsWith("/recover")) {
+    return <RecoverPage navigate={navigate} />;
+  }
+
+  // /projects/:id[/brief] — persistent project workspace.
+  if (params.projectId) {
+    return (
+      <div className="min-h-screen bg-paper">
+        <AppHeader
+          onHome={() => navigate("/")}
+          onNewAnalysis={() => navigate("/")}
+          showNew
+        />
+        <main>
+          <ProjectPage
+            projectId={params.projectId}
+            view={params.view === "brief" ? "brief" : "analysis"}
+            navigate={navigate}
+            onNewRequest={() => navigate("/")}
+          />
+        </main>
+        <footer className="border-t border-line px-4 py-5 text-center text-[11.5px] text-ink-muted sm:px-6">
+          BriefReady AI · Team OneCoder · AI proposes, code verifies. Rule-based checks catch common cases and do not replace human review.
+        </footer>
+      </div>
+    );
+  }
+
+  // Legacy stateless flow (opt-in via ?legacy=1) keeps POST /api/analyze usable.
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("legacy") === "1") {
+    return (
+      <div className="min-h-screen bg-paper">
+        <LegacyFlow navigate={navigate} />
+        <footer className="border-t border-line px-4 py-5 text-center text-[11.5px] text-ink-muted sm:px-6">
+          BriefReady AI · Team OneCoder · AI proposes, code verifies.
+        </footer>
+      </div>
+    );
+  }
+
+  // Home: request workspace + project list + recovery.
+  return (
+    <div className="min-h-screen bg-paper">
+      <AppHeader onHome={() => navigate("/")} />
+      <main>
+        {creating ? (
+          <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
+            <div className="paper-card overflow-hidden">
+              <div className="border-b border-line px-6 py-5">
+                <div className="eyebrow mb-1">Preparing your project</div>
+                <h1 className="font-display text-[26px] leading-tight text-ink">Reading the sources the way a careful lead would</h1>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-soft">
+                  Uploading and verifying {pendingUploads.length > 0 ? `${pendingUploads.length} file(s) and ` : ""}the request text. The
+                  analysis will open in your project workspace, where each step is marked complete only when the backend reports it.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 px-6 py-5 text-[13px] text-ink-soft">
+                <RefreshCw className="h-4 w-4 animate-spin text-teal" aria-hidden="true" /> Preparing sources…
+              </div>
+              {pendingText.trim() && (
+                <div className="border-t border-line bg-paper px-6 py-3 text-[12px] text-ink-muted">
+                  {pendingText.trim().slice(0, 140)}
+                  {pendingText.trim().length > 140 ? "…" : ""}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : createError ? (
+          <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
+            <ErrorState
+              error={createError}
+              text={pendingText}
+              onRetry={() => void startPersistent(pendingText, pendingUploads)}
+              onEdit={() => setCreateError(null)}
+            />
+          </div>
+        ) : (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
+            <HomePage navigate={navigate} onStartAnalysis={(text, uploads) => void startPersistent(text, uploads)} />
+          </motion.div>
+        )}
+      </main>
       <footer className="border-t border-line px-4 py-5 text-center text-[11.5px] text-ink-muted sm:px-6">
         BriefReady AI · Team OneCoder · AI proposes, code verifies. Rule-based checks catch common cases and do not replace human review.
       </footer>
@@ -104,203 +389,90 @@ export default function App() {
   );
 }
 
-/* ------------------------------------------------------------------ Analyzing */
-
-function AnalyzingState({
-  completed,
-  activeStage,
-  onCancel,
-  text,
-}: {
-  completed: StageReport[];
-  activeStage: string | null;
-  onCancel: () => void;
-  text: string;
-}) {
-  const doneStages = new Set(completed.map((s) => s.stage));
-  const lastDone = completed[completed.length - 1];
-
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="paper-card overflow-hidden">
-        <div className="border-b border-line px-6 py-5">
-          <div className="mb-2 flex items-center gap-2 text-[11.5px] font-medium uppercase tracking-[0.14em] text-ink-muted">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-teal" />
-            </span>
-            Analysis in progress
-          </div>
-          <h1 className="font-display text-[26px] leading-tight text-ink">Reading the request the way a careful lead would</h1>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-soft">
-            Each step below is marked complete only when the backend reports it finished. Nothing here is a simulated progress bar.
-          </p>
-        </div>
-
-        <ol className="px-6 py-5">
-          {PIPELINE_STAGES.map((s, i) => {
-            const isDone = doneStages.has(s.stage);
-            const isActive = !isDone && activeStage === s.stage;
-            const report = completed.find((c) => c.stage === s.stage);
-            return (
-              <li key={s.stage} className="relative flex gap-3.5 pb-5 last:pb-0" aria-current={isActive ? "step" : undefined}>
-                {i < PIPELINE_STAGES.length - 1 && (
-                  <span className={`absolute left-[11px] top-6 h-[calc(100%-12px)] w-px ${isDone ? "bg-teal/40" : "bg-line"}`} aria-hidden="true" />
-                )}
-                <span className="relative z-10 mt-0.5 flex h-[23px] w-[23px] shrink-0 items-center justify-center rounded-full border bg-paper-raised">
-                  {isDone ? (
-                    <motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex h-[23px] w-[23px] items-center justify-center rounded-full bg-teal text-paper">
-                      <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-                    </motion.span>
-                  ) : isActive ? (
-                    <CircleDashed className="h-[18px] w-[18px] animate-spin text-teal [animation-duration:2.4s]" aria-hidden="true" />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-line-strong" aria-hidden="true" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className={`text-[14px] font-medium ${isDone ? "text-ink" : isActive ? "text-ink" : "text-ink-faint"}`}>{s.label}</span>
-                    {isDone && report && (
-                      <span className="text-[11px] tabular-nums text-ink-muted">
-                        {(report.duration_ms / 1000).toFixed(1)}s
-                      </span>
-                    )}
-                  </div>
-                  {isDone && report?.detail && (
-                    <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">
-                      {report.detail}
-                    </motion.p>
-                  )}
-                  {isActive && s.stage === "ai_extraction" && (
-                    <p className="mt-0.5 text-[12px] leading-relaxed text-ink-muted">
-                      The AI is reading the masked request and proposing requirements with exact quotes. This is usually the longest step.
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-
-        {lastDone && (
-          <div className="border-t border-line bg-paper px-6 py-3 text-[12px] text-ink-muted">
-            Last completed step: <span className="font-medium text-ink-soft">{lastDone.label}</span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4">
-          <p className="max-w-xs text-[12px] leading-relaxed text-ink-muted">
-            {text.trim().slice(0, 90)}
-            {text.trim().length > 90 ? "…" : ""}
-          </p>
-          <button type="button" className="btn-ghost" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ Error states */
-
-const ERROR_TITLES: Record<string, string> = {
-  invalid_input: "That request could not be analysed",
-  input_too_large: "The request is too long",
-  network_error: "Connection problem",
-  ai_not_configured: "AI service not configured",
-  ai_extraction_failed: "The AI extraction failed",
-  ai_rate_limited: "AI rate limit reached",
-  ai_timeout: "The AI took too long",
-  ai_unavailable: "The AI service is unavailable",
-  ai_invalid_response: "The AI returned an unreadable response",
-  rate_limited: "Too many requests",
-  unexpected_response: "Unexpected response",
-  internal_error: "Something went wrong on our side",
-};
-
-function errorIcon(code: string) {
-  if (code === "network_error" || code === "ai_unavailable" || code === "ai_timeout") return <WifiOff className="h-5 w-5" aria-hidden="true" />;
-  if (code === "ai_rate_limited" || code === "rate_limited") return <Clock className="h-5 w-5" aria-hidden="true" />;
-  if (code === "ai_not_configured") return <ShieldAlert className="h-5 w-5" aria-hidden="true" />;
-  return <AlertTriangle className="h-5 w-5" aria-hidden="true" />;
-}
-
-function ErrorState({
-  error,
-  text,
-  onRetry,
-  onEdit,
-}: {
-  error: ApiError;
-  text: string;
-  onRetry: () => void;
-  onEdit: () => void;
-}) {
-  const [wait, setWait] = useState<number>(error.retryAfter ?? 0);
+function RecoverPage({ navigate }: { navigate: (to: string) => void }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
 
   useEffect(() => {
-    if (wait <= 0) return;
-    const t = window.setInterval(() => setWait((w) => Math.max(0, w - 1)), 1000);
-    return () => window.clearInterval(t);
-  }, [wait]);
+    const url = new URLSearchParams(window.location.search).get("code");
+    if (url) setCode(url);
+  }, []);
 
-  const title = ERROR_TITLES[error.code] ?? "The analysis could not be completed";
-  const canRetry = error.retryable !== false && wait <= 0;
-  const hints: Record<string, string> = {
-    network_error: "Check your internet connection. Your request text is kept below — nothing was lost.",
-    ai_rate_limited: "The AI provider is throttling requests right now. Wait a few seconds and retry.",
-    ai_timeout: "The AI provider did not answer in time. Retrying usually works.",
-    ai_unavailable: "The AI provider is having a temporary outage. Try again in a moment.",
-    ai_not_configured: "An administrator needs to set GEMINI_API_KEY on the backend. Your text is preserved.",
-    ai_invalid_response: "The AI returned output that did not match the expected structure. Retry to get a fresh response.",
-    rate_limited: "You have made several analyses in a short time. Wait for the countdown, then retry.",
-    input_too_large: "Shorten the request or split it into two analyses.",
-    invalid_input: "Edit the request and try again.",
+  const submit = async () => {
+    const value = code.trim();
+    if (!value) {
+      setError("Paste the project recovery code first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await recoverProjects(value);
+      setOwnerKey(value);
+      if (res.projects.length === 1) {
+        navigate(`/projects/${res.projects[0].id}`);
+      } else {
+        setProjects(res.projects);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? (err as ApiError).message : "That recovery code could not be verified.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6 sm:py-16">
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="paper-card overflow-hidden" role="alert">
-        <div className="flex items-start gap-3.5 border-b border-brick-line bg-brick-soft/60 px-6 py-5">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brick-line bg-paper-raised text-brick">
-            {errorIcon(error.code)}
-          </span>
-          <div className="min-w-0">
-            <div className="eyebrow !text-brick">Analysis stopped · {error.code.replace(/_/g, " ")}</div>
-            <h1 className="mt-1 font-display text-[24px] leading-tight text-ink">{title}</h1>
+    <div className="min-h-screen bg-paper">
+      <AppHeader onHome={() => navigate("/")} />
+      <main className="mx-auto max-w-xl px-4 py-12 sm:px-6">
+        <div className="paper-card overflow-hidden">
+          <div className="border-b border-line px-6 py-5">
+            <div className="eyebrow mb-1">Recover a project</div>
+            <h1 className="font-display text-[26px] leading-tight text-ink">Open your project on this device</h1>
+            <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-soft">
+              Paste the recovery code shown in your project’s “Recovery code” panel. It is the only key to the project — keep it private.
+            </p>
+          </div>
+          <div className="px-6 py-5">
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Paste recovery code"
+                aria-label="Recovery code"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-paper px-3 py-2 font-mono text-[12.5px] text-ink focus:border-teal focus:outline-none"
+                data-testid="recover-code-input"
+              />
+              <button type="button" className="btn-primary" onClick={() => void submit()} disabled={busy} data-testid="recover-submit">
+                {busy ? "Checking…" : "Open project"}
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
+                {error}
+              </p>
+            )}
+            {projects && (
+              <ul className="mt-4 space-y-2">
+                {projects.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" className="btn-ghost w-full justify-between" onClick={() => navigate(`/projects/${p.id}`)}>
+                      <span className="truncate">{p.title}</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="border-t border-line bg-paper px-6 py-3 text-[12px] text-ink-muted">
+            <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-amber" aria-hidden="true" />
+            Anyone with this code can manage the project. You can replace it at any time from the project page.
           </div>
         </div>
-
-        <div className="px-6 py-5">
-          <p className="text-[14.5px] leading-relaxed text-ink">{error.message}</p>
-          {hints[error.code] && <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">{hints[error.code]}</p>}
-          {error.code === "invalid_input" && typeof error.details.min_chars === "number" && (
-            <p className="mt-2 text-[13px] text-ink-muted">Minimum length: {String(error.details.min_chars)} characters.</p>
-          )}
-          {error.code === "input_too_large" && typeof error.details.max_chars === "number" && (
-            <p className="mt-2 text-[13px] text-ink-muted">Maximum length: {String(error.details.max_chars)} characters.</p>
-          )}
-
-          <div className="mt-4">
-            <div className="eyebrow mb-1.5">Your request — kept safe</div>
-            <pre className="thin-scroll max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-paper px-3.5 py-3 font-sans text-[13px] leading-relaxed text-ink-soft">
-              {text}
-            </pre>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper px-6 py-4">
-          <button type="button" className="btn-ghost" onClick={onEdit}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Edit request
-          </button>
-          <button type="button" className="btn-primary" onClick={onRetry} disabled={!canRetry} data-testid="retry-button">
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            {wait > 0 ? `Retry in ${wait}s` : error.retryable === false ? "Retry" : "Retry analysis"}
-          </button>
-        </div>
-      </motion.div>
+      </main>
     </div>
   );
 }

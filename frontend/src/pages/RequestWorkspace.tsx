@@ -1,9 +1,14 @@
-import { ArrowRight, Lock, ShieldCheck, Sparkles, Wand2, FileText, ScanSearch, ListChecks } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowRight, Lock, ShieldCheck, Sparkles, Wand2, FileText, ScanSearch, ListChecks, Paperclip, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { SAMPLE_REQUESTS } from "../utils/samples";
 import { formatNumber } from "../utils/format";
 import type { HealthResponse } from "../types/analysis";
+
+export interface UploadFileItem {
+  file: File;
+  transcript?: boolean;
+}
 
 interface Props {
   initialText: string;
@@ -11,7 +16,29 @@ interface Props {
   health: HealthResponse | null;
   healthChecked: boolean;
   errorMessage: string | null;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string, uploads?: UploadFileItem[]) => void;
+  /** Whether file uploads are offered (persistent project flow). */
+  allowUploads?: boolean;
+  busy?: boolean;
+}
+
+const ACCEPTED_TYPES = ".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv";
+const MAX_FILES = 5;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+function fileKind(name: string): "pdf" | "docx" | "image" | "text" | "other" {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".docx")) return "docx";
+  if (/\.(png|jpe?g|webp)$/.test(lower)) return "image";
+  if (/\.(txt|md|csv)$/.test(lower)) return "text";
+  return "other";
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const EXAMPLES = [
@@ -23,35 +50,69 @@ const EXAMPLES = [
   "SaaS platform with subscriptions",
 ];
 
-export function RequestWorkspace({ initialText, maxChars, health, healthChecked, errorMessage, onSubmit }: Props) {
+export function RequestWorkspace({ initialText, maxChars, health, healthChecked, errorMessage, onSubmit, allowUploads = false, busy = false }: Props) {
   const [text, setText] = useState(initialText);
   const [touched, setTouched] = useState(false);
+  const [uploads, setUploads] = useState<UploadFileItem[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const trimmed = text.trim();
   const chars = text.length;
   const overLimit = chars > maxChars;
   const tooShort = trimmed.length > 0 && trimmed.length < 20;
   const isEmpty = trimmed.length === 0;
-  const canSubmit = !isEmpty && !overLimit && !tooShort;
+  const hasUploads = uploads.length > 0;
+  const canSubmit = !overLimit && !tooShort && (!isEmpty || hasUploads) && !busy;
 
   const localError = useMemo(() => {
     if (!touched) return null;
-    if (isEmpty) return "Paste a client request first — the input is empty.";
-    if (tooShort) return "That is too short to analyse. Add a sentence or two describing what the client wants.";
+    if (isEmpty && !hasUploads) return "Paste a client request first — the input is empty.";
+    if (tooShort && !hasUploads) return "That is too short to analyse. Add a sentence or two describing what the client wants.";
     if (overLimit) return `This request is ${formatNumber(chars - maxChars)} characters over the ${formatNumber(maxChars)} character limit. Shorten it or split it into two analyses.`;
     return null;
-  }, [touched, isEmpty, tooShort, overLimit, chars, maxChars]);
+  }, [touched, isEmpty, tooShort, overLimit, chars, maxChars, hasUploads]);
 
   const submit = () => {
     setTouched(true);
     if (!canSubmit) return;
-    onSubmit(text);
+    onSubmit(text, allowUploads && hasUploads ? uploads : undefined);
   };
 
   const loadSample = (sampleText: string) => {
     setText(sampleText);
     setTouched(false);
   };
+
+  const addFiles = (files: FileList | File[]) => {
+    setFileError(null);
+    const incoming = Array.from(files);
+    const next: UploadFileItem[] = [];
+    const problems: string[] = [];
+    for (const file of incoming) {
+      const kind = fileKind(file.name);
+      if (kind === "other") {
+        problems.push(`${file.name}: unsupported file type. Use PDF, DOCX, PNG/JPG/WebP, TXT or Markdown.`);
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        problems.push(`${file.name}: larger than the 10 MB upload limit.`);
+        continue;
+      }
+      if (uploads.length + next.length >= MAX_FILES) {
+        problems.push(`At most ${MAX_FILES} files can be added to one project.`);
+        break;
+      }
+      next.push({ file });
+    }
+    if (next.length > 0) setUploads((prev) => [...prev, ...next]);
+    if (problems.length > 0) setFileError(problems.join(" "));
+  };
+
+  const removeUpload = (index: number) => setUploads((prev) => prev.filter((_, i) => i !== index));
+  const toggleTranscript = (index: number) =>
+    setUploads((prev) => prev.map((u, i) => (i === index ? { ...u, transcript: !u.transcript } : u)));
 
   const counterTone = overLimit ? "text-brick" : chars > maxChars * 0.9 ? "text-amber" : "text-ink-muted";
 
@@ -84,7 +145,7 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
               Every quote is located in your text; numbers, negations, vague words and conflicts are checked by deterministic rules.
             </Step>
             <Step n="03" icon={<ListChecks className="h-4 w-4" aria-hidden="true" />} title="Decide before you build">
-              Confirmed scope, open questions ranked by blockers, missing decisions and a brief you can edit and send.
+              Confirmed scope, open questions ranked by blockers, missing decisions and a brief you can edit, share for client answers and send.
             </Step>
           </div>
 
@@ -157,13 +218,89 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                     Emails, phone numbers and credentials are masked before the AI sees them.
                   </span>
                 </div>
-                <button type="button" className="btn-primary px-5" onClick={submit} data-testid="analyze-button">
-                  Analyse request
+                <button type="button" className="btn-primary px-5" onClick={submit} disabled={busy} data-testid="analyze-button">
+                  {busy ? "Starting…" : "Analyse request"}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
           </div>
+
+          {/* Upload area (persistent projects) */}
+          {allowUploads && (
+            <div className="mt-5" data-testid="upload-area">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className="eyebrow">Add documents, screenshots or a transcript (optional)</span>
+                <span className="text-[11.5px] text-ink-muted">PDF · DOCX · PNG/JPG · TXT/MD · up to 10 MB each</span>
+              </div>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  if (e.dataTransfer.files.length > 0) addFiles(e.dataTransfer.files);
+                }}
+                className={`rounded-xl border border-dashed px-4 py-4 transition ${dragOver ? "border-teal bg-teal-soft/50" : "border-line-strong bg-paper-raised/70"}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-ink-soft">
+                    <Paperclip className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                    <span>
+                      Drop files here or choose them. Each source is analysed with the same evidence verification, and every requirement
+                      keeps its source (page, paragraph or speaker). Meeting transcripts can be uploaded as text with speaker labels.
+                    </span>
+                  </p>
+                  <button type="button" className="btn-ghost" onClick={() => fileInputRef.current?.click()} data-testid="choose-files">
+                    <Paperclip className="h-4 w-4" aria-hidden="true" /> Choose files
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={ACCEPTED_TYPES}
+                    className="hidden"
+                    data-testid="file-input"
+                    onChange={(e) => {
+                      if (e.target.files) addFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                {fileError && (
+                  <p role="alert" className="mt-2 rounded-md border border-brick-line bg-brick-soft px-2.5 py-1.5 text-[12px] text-brick">
+                    {fileError}
+                  </p>
+                )}
+                {uploads.length > 0 && (
+                  <ul className="mt-3 space-y-1.5" data-testid="upload-list">
+                    {uploads.map((u, i) => {
+                      const kind = fileKind(u.file.name);
+                      return (
+                        <li key={`${u.file.name}-${i}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px]">
+                          <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium uppercase text-ink-muted">{kind}</span>
+                          <span className="min-w-0 flex-1 truncate font-medium text-ink" title={u.file.name}>{u.file.name}</span>
+                          <span className="text-ink-muted">{formatBytes(u.file.size)}</span>
+                          {kind === "text" && (
+                            <label className="inline-flex items-center gap-1 text-[11.5px] text-ink-soft">
+                              <input type="checkbox" checked={Boolean(u.transcript)} onChange={() => toggleTranscript(i)} className="accent-teal" />
+                              Meeting transcript
+                            </label>
+                          )}
+                          <button type="button" className="btn-quiet text-brick" onClick={() => removeUpload(i)} aria-label={`Remove ${u.file.name}`}>
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Sample requests */}
           <div className="mt-5">
@@ -195,9 +332,10 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
             <p className="flex items-start gap-2">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
               <span>
-                <strong className="font-medium text-ink-soft">Privacy:</strong> BriefReady is stateless — your request is analysed in memory and
-                never saved to a database. Common sensitive details are masked before the text is sent to Google Gemini. Editing drafts stay
-                in your browser only.
+                <strong className="font-medium text-ink-soft">Privacy:</strong> Analyses are saved as projects in the BriefReady database so
+                you can recover them after a refresh and share clarification links. Raw uploaded files are never stored — only the extracted text
+                and source references. Common sensitive details are masked before text is sent to Google Gemini; uploaded images and scanned PDFs
+                are sent to Gemini for text extraction (OCR). You can delete a project at any time.
               </span>
             </p>
             {healthChecked && health && !health.ai_configured && (

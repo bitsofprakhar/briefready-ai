@@ -1,29 +1,129 @@
-import { ArrowLeft, Check, Copy, Eye, FilePenLine, RotateCcw, Save, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, ArrowLeft, Check, Clock, Copy, Eye, FilePenLine, History, RotateCcw, Save, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AnalysisResponse } from "../types/analysis";
+import type { AnalysisResponseV3, BriefVersionInfo } from "../types/analysis";
 import { useCopy } from "../hooks/useCopy";
 import { useBriefDraft } from "../hooks/useBriefDraft";
 import { PriorityChip } from "../components/PriorityChip";
+import { ApiError } from "../types/analysis";
+import { applyBriefVersion, getBriefVersion, saveBrief } from "../services/api";
 import { PRIORITY_LABEL, requestFingerprint } from "../utils/format";
 
+/** Server-side brief state for persistent projects (optional: the legacy flow stays local-only). */
+export interface BriefServerProps {
+  projectId: string;
+  versions: BriefVersionInfo[];
+  current: BriefVersionInfo | null;
+  pending: BriefVersionInfo | null;
+  onChanged: () => void | Promise<void>;
+}
+
 interface Props {
-  result: AnalysisResponse;
+  result: AnalysisResponseV3;
   onBackToAnalysis: () => void;
   onNewRequest: () => void;
+  server?: BriefServerProps;
 }
 
 type Mode = "split" | "edit" | "preview";
 
-export function BriefEditor({ result, onBackToAnalysis, onNewRequest }: Props) {
+const SOURCE_LABEL: Record<string, string> = {
+  generated: "Generated",
+  manual_edit: "Manual edit",
+  regenerated: "Regenerated from clarification",
+};
+
+export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: Props) {
+  const initialTitle = server?.current?.title || result.brief.title || result.project.title;
+  const initialMarkdown = server?.current?.markdown || result.brief.markdown;
   const draft = useBriefDraft({
-    requestId: requestFingerprint(result.original_request || result.request_id),
-    initialTitle: result.brief.title || result.project.title,
-    initialMarkdown: result.brief.markdown,
+    requestId: server ? `project:${server.projectId}:${server.current?.id ?? "none"}` : requestFingerprint(result.original_request || result.request_id),
+    initialTitle,
+    initialMarkdown,
   });
   const { copied, failed, copy } = useCopy();
   const [mode, setMode] = useState<Mode>("split");
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState<BriefVersionInfo | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // When the server's current version changes (e.g. after regeneration or applying), reload the
+  // editor only if the user has no unsaved local edits.
+  useEffect(() => {
+    if (!server?.current) return;
+    if (!draft.isEdited) {
+      draft.setTitle(server.current.title);
+      draft.setMarkdown(server.current.markdown || "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server?.current?.id]);
+
+  const saveToProject = async () => {
+    if (!server?.current) return;
+    setSaving(true);
+    setSaveError(null);
+    setConflict(null);
+    try {
+      await saveBrief(server.projectId, {
+        base_version_id: server.current.id,
+        title: draft.title,
+        markdown: draft.markdown,
+      });
+      setSavedNotice("Saved as a new version in this project.");
+      await server.onChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "version_conflict") {
+        setConflict(err.message);
+      } else if (err instanceof ApiError) {
+        setSaveError(err.message);
+      } else {
+        setSaveError("Could not save the brief. Check your connection and retry.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyRegenerated = async () => {
+    if (!server?.pending) return;
+    setApplying(true);
+    setSaveError(null);
+    try {
+      await applyBriefVersion(server.projectId, server.pending.id);
+      await server.onChanged();
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : "Could not apply the regenerated brief.");
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const openVersion = async (v: BriefVersionInfo) => {
+    if (!server) return;
+    if (v.markdown) {
+      setPreviewVersion(v);
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const full = await getBriefVersion(server.projectId, v.id);
+      setPreviewVersion(full);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const reloadFromServer = async () => {
+    if (!server) return;
+    await server.onChanged();
+    draft.resetToOriginal();
+    setConflict(null);
+  };
 
   /** Checkbox state is derived from the Markdown itself so ticks are reflected in the copied brief. */
   const isDeliverableChecked = (title: string): boolean => {
@@ -80,9 +180,15 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest }: Props) {
               </button>
             ))}
           </div>
-          <button type="button" className="btn-ghost" onClick={draft.saveNow} title="Save a local draft in this browser">
-            <Save className="h-4 w-4" aria-hidden="true" /> Save draft
-          </button>
+          {server && server.current ? (
+            <button type="button" className="btn-ghost" onClick={() => void saveToProject()} disabled={saving || !draft.isEdited} data-testid="save-brief-version" title="Save your edits as a new version in this project">
+              <Save className="h-4 w-4" aria-hidden="true" /> {saving ? "Saving…" : "Save version"}
+            </button>
+          ) : (
+            <button type="button" className="btn-ghost" onClick={draft.saveNow} title="Save a local draft in this browser">
+              <Save className="h-4 w-4" aria-hidden="true" /> Save draft
+            </button>
+          )}
           <button type="button" className="btn-primary" onClick={handleCopy} data-testid="copy-brief">
             {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
             {copied ? "Copied brief" : "Copy brief"}
@@ -107,6 +213,46 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest }: Props) {
           </button>
         )}
       </div>
+
+      {server && (
+        <div className="mb-4 space-y-2">
+          {server.pending && (
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-line bg-amber-soft px-3.5 py-3 text-[12.5px] text-ink" data-testid="pending-brief-banner">
+              <span className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold">A regenerated brief is ready (v{server.pending.version_number}) from the latest client answers.</strong>{" "}
+                  Your edited version was kept as current and was not overwritten. Review the regenerated version and apply it when you are happy.
+                </span>
+              </span>
+              <span className="flex flex-wrap gap-2">
+                <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => void openVersion(server.pending!)}>
+                  View regenerated
+                </button>
+                <button type="button" className="btn-primary !py-1.5 text-xs" onClick={() => void applyRegenerated()} disabled={applying} data-testid="apply-regenerated-brief">
+                  {applying ? "Applying…" : "Apply regenerated brief"}
+                </button>
+              </span>
+            </div>
+          )}
+          {conflict && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
+              <span>{conflict}</span>
+              <button type="button" className="btn-ghost !py-1 text-xs" onClick={() => void reloadFromServer()}>
+                Load latest version
+              </button>
+            </div>
+          )}
+          {saveError && (
+            <div role="alert" className="rounded-lg border border-brick-line bg-brick-soft px-3.5 py-2 text-[12.5px] text-brick">
+              {saveError}
+            </div>
+          )}
+          {savedNotice && (
+            <div className="rounded-lg border border-teal/30 bg-teal-soft px-3.5 py-2 text-[12.5px] text-teal-deep">{savedNotice}</div>
+          )}
+        </div>
+      )}
 
       {draft.restoredNotice && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal/30 bg-teal-soft px-3.5 py-2 text-[12.5px] text-teal-deep">
@@ -260,6 +406,48 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest }: Props) {
           )}
         </section>
       </div>
+
+      {server && server.versions.length > 0 && (
+        <section className="mt-8" aria-labelledby="sec-brief-versions" data-testid="brief-version-history">
+          <h2 id="sec-brief-versions" className="mb-3 flex items-center gap-2 font-display text-[21px] text-ink">
+            <History className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Brief version history
+          </h2>
+          <ul className="paper-card divide-y divide-line">
+            {server.versions.map((v) => (
+              <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12.5px]">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11.5px] text-ink-faint">v{v.version_number}</span>
+                  <span className="font-medium text-ink">{v.title || "Untitled"}</span>
+                  <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">{SOURCE_LABEL[v.source] ?? v.source}</span>
+                  {v.status === "current" && <span className="rounded bg-teal-soft px-1.5 py-0.5 text-[10.5px] font-medium text-teal-deep">Current</span>}
+                  {v.status === "pending_review" && <span className="rounded bg-amber-soft px-1.5 py-0.5 text-[10.5px] font-medium text-amber">Awaiting review</span>}
+                  {v.status === "superseded" && <span className="text-[10.5px] text-ink-faint">Superseded</span>}
+                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+                    <Clock className="h-3 w-3" aria-hidden="true" /> {new Date(v.created_at).toLocaleString()}
+                  </span>
+                </span>
+                <button type="button" className="btn-quiet text-teal" onClick={() => void openVersion(v)}>
+                  View
+                </button>
+              </li>
+            ))}
+          </ul>
+          {previewLoading && <p className="mt-2 text-[12px] text-ink-muted">Loading version…</p>}
+          {previewVersion && (
+            <div className="paper-card mt-3 overflow-hidden" data-testid="brief-version-preview">
+              <div className="flex items-center justify-between border-b border-line px-4 py-2">
+                <span className="eyebrow">Version {previewVersion.version_number} — {previewVersion.title}</span>
+                <button type="button" className="btn-quiet" onClick={() => setPreviewVersion(null)}>Close</button>
+              </div>
+              <div className="thin-scroll max-h-96 overflow-y-auto px-6 py-4">
+                <div className="brief-doc">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{previewVersion.markdown || ""}</ReactMarkdown>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
         <button type="button" className="btn-ghost" onClick={onNewRequest}>

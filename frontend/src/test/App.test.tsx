@@ -33,10 +33,17 @@ function mockHealthAndAnalyze(analyzeImpl: () => Promise<Response>) {
   return fetchMock;
 }
 
-beforeEach(() => localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  localStorage.clear();
+  // These tests cover the legacy stateless POST /api/analyze flow, which remains available at ?legacy=1.
+  window.history.replaceState({}, "", "/?legacy=1");
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState({}, "", "/");
+});
 
-describe("App end-to-end flow (mocked network)", () => {
+describe("App end-to-end flow (legacy stateless mode, mocked network)", () => {
   it("shows input validation and does not call the API for an empty request", async () => {
     const fetchMock = mockHealthAndAnalyze(async () => jsonResponse(analysisFixture));
     const user = userEvent.setup();

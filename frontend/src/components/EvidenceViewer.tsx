@@ -1,16 +1,17 @@
+import { FileText, Image as ImageIcon, MessageSquareText, Paperclip, Sheet } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { AnalysisResponse, EvidenceSpan } from "../types/analysis";
+import type { AnalysisResponseV3, EvidenceSpanV3, SourceSummary } from "../types/analysis";
 import { buildHighlights, isPlain, type HighlightSegment } from "../utils/highlights";
 
 export type HighlightKind = "confirmed" | "unclear" | "contradiction" | "exclusion";
 
 interface Props {
-  result: AnalysisResponse;
+  result: AnalysisResponseV3;
   activeKind: HighlightKind | null;
   activeId: string | null;
   onSelect: (kind: HighlightKind, id: string) => void;
   /** Evidence span to scroll into view (selected requirement or question link). */
-  scrollTarget: EvidenceSpan | null;
+  scrollTarget: EvidenceSpanV3 | null;
 }
 
 const KIND_LABEL: Record<HighlightKind, string> = {
@@ -20,24 +21,74 @@ const KIND_LABEL: Record<HighlightKind, string> = {
   exclusion: "Excluded",
 };
 
+const SOURCE_ICON: Record<string, React.ReactNode> = {
+  text: <FileText className="h-3.5 w-3.5" aria-hidden="true" />,
+  pdf: <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />,
+  docx: <Sheet className="h-3.5 w-3.5" aria-hidden="true" />,
+  transcript: <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />,
+  image: <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />,
+  clarification_answer: <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />,
+};
+
+function sourceKindLabel(kind: string): string {
+  switch (kind) {
+    case "pdf":
+      return "PDF";
+    case "docx":
+      return "Word";
+    case "image":
+      return "Screenshot (OCR)";
+    case "transcript":
+      return "Transcript";
+    case "clarification_answer":
+      return "Client answer";
+    default:
+      return "Text";
+  }
+}
+
 /**
- * Original client request with REAL source highlights positioned from backend spans.
- * Nothing is highlighted unless the backend verified the quote against this text.
+ * Requirement sources with REAL source highlights positioned from backend spans.
+ * Nothing is highlighted unless the backend verified the quote against that source's text.
  */
 export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollTarget }: Props) {
   const [hover, setHover] = useState<string | null>(null);
+  const hasRealSources = Boolean(result.sources && result.sources.length > 0);
+  const sources: SourceSummary[] = hasRealSources
+    ? result.sources!
+    : [{ id: "", kind: "text", label: "Original request", text: result.original_request }];
+  const [activeSourceId, setActiveSourceId] = useState<string>(sources[0]?.id ?? "");
 
-  const segments = useMemo(
-    () =>
-      buildHighlights({
-        originalText: result.original_request,
-        confirmed: result.confirmed_requirements,
-        unclear: result.unclear_requirements,
-        contradictions: result.contradictions,
-        exclusions: result.exclusions,
-      }),
-    [result],
-  );
+  const activeSource = sources.find((s) => s.id === activeSourceId) ?? sources[0];
+  const sourceText = activeSource?.text ?? result.original_request;
+  const defaultSourceId = sources[0]?.id ?? "";
+
+  // Only spans from the selected source are highlighted; offsets refer to that source's text.
+  const segments = useMemo(() => {
+    const sourceId = activeSource.id;
+    // Single-source responses (legacy stateless flow) have no `sources` list; their spans all
+    // refer to the original request even though the pipeline tags them with an internal id.
+    const belongs = (ev: EvidenceSpanV3 | null | undefined): ev is EvidenceSpanV3 =>
+      Boolean(ev) && (!hasRealSources || (ev!.source_id || defaultSourceId) === sourceId);
+    return buildHighlights({
+      originalText: sourceText,
+      confirmed: result.confirmed_requirements
+        .map((r) => ({ ...r, evidence: r.evidence.filter(belongs) }))
+        .filter((r) => r.evidence.length > 0),
+      unclear: result.unclear_requirements
+        .map((r) => ({ ...r, evidence: r.evidence.filter(belongs) }))
+        .filter((r) => r.evidence.length > 0),
+      contradictions: result.contradictions.map((c) => ({
+        ...c,
+        evidence_a: belongs(c.evidence_a) ? c.evidence_a : null,
+        evidence_b: belongs(c.evidence_b) ? c.evidence_b : null,
+      })),
+      exclusions: result.exclusions
+        .map((e) => ({ ...e, evidence: e.evidence.filter(belongs) }))
+        .filter((e) => e.evidence.length > 0),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, activeSource.id, sourceText]);
 
   const isActive = (seg: HighlightSegment) => {
     if (!activeId || isPlain(seg)) return false;
@@ -63,7 +114,6 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
 
   const handleClick = (seg: HighlightSegment) => {
     if (isPlain(seg)) return;
-    // Prefer the requirement/exclusion that was clicked; contradiction only if nothing else.
     const reqId = seg.ids.find((id) => id.startsWith("R"));
     const exId = seg.ids.find((id) => id.startsWith("EX"));
     const conId = seg.ids.find((id) => id.startsWith("CON"));
@@ -78,11 +128,13 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
   };
 
   const usedKinds = new Set(segments.filter((s) => !isPlain(s)).map((s) => s.kind));
+  const hasHighlightInActive = segments.some((s) => !isPlain(s));
+  const meta = activeSource?.meta || {};
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
-        <span className="eyebrow">Original client request</span>
+        <span className="eyebrow">Source evidence</span>
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
           {usedKinds.has("confirmed") && (
             <span className="inline-flex items-center gap-1.5">
@@ -106,6 +158,43 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
           )}
         </div>
       </div>
+
+      {sources.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 border-b border-line bg-paper px-4 py-2" role="tablist" aria-label="Requirement sources">
+          {sources.map((s) => {
+            const active = s.id === activeSource.id;
+            return (
+              <button
+                key={s.id || "original"}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`source-tab-${s.kind}`}
+                onClick={() => setActiveSourceId(s.id)}
+                className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11.5px] font-medium transition ${
+                  active ? "border-teal bg-teal-soft text-teal-deep" : "border-line bg-paper-raised text-ink-soft hover:border-line-strong"
+                }`}
+              >
+                {SOURCE_ICON[s.kind] ?? <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span className="truncate">{s.label || sourceKindLabel(s.kind)}</span>
+                <span className="shrink-0 text-[10px] text-ink-muted">{sourceKindLabel(s.kind)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {activeSource?.kind === "image" && (
+        <p className="border-b border-line bg-paper px-5 py-2 text-[11.5px] leading-relaxed text-ink-muted">
+          Text was extracted from this screenshot with OCR. Quotes are verified against the extracted text; no image-region
+          coordinates are claimed.
+        </p>
+      )}
+      {activeSource?.kind === "transcript" && Array.isArray(meta.speakers) && (meta.speakers as string[]).length > 0 && (
+        <p className="border-b border-line bg-paper px-5 py-2 text-[11.5px] leading-relaxed text-ink-muted">
+          Speakers detected: {(meta.speakers as string[]).join(", ")}
+        </p>
+      )}
 
       <div className="thin-scroll flex-1 overflow-y-auto px-5 py-5">
         <p className="whitespace-pre-wrap font-sans text-[15px] leading-[1.85] text-ink">
@@ -143,11 +232,14 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
           })}
         </p>
         {hover && <span className="sr-only">{KIND_LABEL[segments.find((s) => s.primaryId === hover)?.kind ?? "confirmed"]}</span>}
+        {!hasHighlightInActive && sources.length > 1 && (
+          <p className="mt-3 text-[12px] text-ink-muted">No verified quote from this source is highlighted in the current analysis.</p>
+        )}
       </div>
 
       <div className="border-t border-line px-5 py-2.5 text-[11.5px] leading-relaxed text-ink-muted">
-        Every highlight is anchored to an exact quote verified by the Python validation engine against this text. Unverified or missing
-        items are never highlighted. Select any highlight to see its requirement on the right.
+        Every highlight is anchored to an exact quote verified by the Python validation engine against this source text. Unverified or
+        missing items are never highlighted. Select any highlight to see its requirement on the right.
       </div>
     </div>
   );

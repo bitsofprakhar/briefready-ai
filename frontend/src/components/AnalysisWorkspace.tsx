@@ -1,7 +1,8 @@
 import { ArrowRight, Copy, Check, MessageCircleQuestion, ShieldAlert, ListChecks, CircleDot, Info, TriangleAlert } from "lucide-react";
+import type { ClarificationQuestion } from "../types/analysis";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import type { AnalysisResponse, Contradiction, EvidenceSpan, MissingDecision, Requirement } from "../types/analysis";
+import type { AnalysisResponseV3, Contradiction, EvidenceSpanV3, MissingDecision, ProjectQuestion, RequirementV3 } from "../types/analysis";
 import { useCopy } from "../hooks/useCopy";
 import { CATEGORY_LABEL, QUESTION_KIND_LABEL, formatBudget, formatQuestionsForCopy, formatTimeline } from "../utils/format";
 import { EvidenceViewer, type HighlightKind } from "./EvidenceViewer";
@@ -9,15 +10,20 @@ import { PriorityChip } from "./PriorityChip";
 import { RequirementCard } from "./RequirementCard";
 
 interface Props {
-  result: AnalysisResponse;
+  result: AnalysisResponseV3;
   onOpenBrief: () => void;
   onNewRequest: () => void;
+  /** Round 3: project question statuses (matched by question_key), selection and share controls. */
+  projectQuestions?: ProjectQuestion[];
+  selectedQuestionIds?: Set<string>;
+  onToggleQuestion?: (id: string) => void;
+  sharePanel?: React.ReactNode;
 }
 
-export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest }: Props) {
+export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQuestions, selectedQuestionIds, onToggleQuestion, sharePanel }: Props) {
   const [activeKind, setActiveKind] = useState<HighlightKind | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [scrollTarget, setScrollTarget] = useState<EvidenceSpan | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<EvidenceSpanV3 | null>(null);
   const [openContradictions, setOpenContradictions] = useState<Set<string>>(new Set());
 
   const confirmed = result.confirmed_requirements;
@@ -26,7 +32,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest }: Props) 
   const contradictions = result.contradictions;
   const questions = result.questions;
 
-  const selectRequirement = (r: Requirement, kind: "confirmed" | "unclear") => {
+  const selectRequirement = (r: RequirementV3, kind: "confirmed" | "unclear") => {
     if (activeId === r.id) {
       setActiveId(null);
       setActiveKind(null);
@@ -209,11 +215,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest }: Props) 
                           <span className="block text-[14px] font-semibold text-ink">{c.title}</span>
                           <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-soft">{c.description}</span>
                         </span>
-                        <span className="mt-0.5 shrink-0 text-[11px] text-ink-muted">{c.detected_by === "rules" ? "Rule check" : "AI + verified"}</span>
+                        <span className="mt-0.5 shrink-0 text-[11px] text-ink-muted">
+                          {c.detected_by === "rules" ? "Rule check" : c.detected_by === "semantic" ? "Semantic check" : "AI + verified"}
+                        </span>
                       </button>
                       <div className="grid gap-2 px-4 pb-3 sm:grid-cols-2">
-                        <QuoteBox label="Statement A" text={c.quote_a} tone="brick" active={activeId === c.id} />
-                        <QuoteBox label="Statement B" text={c.quote_b} tone="brick" active={activeId === c.id} />
+                        <QuoteBox label={c.source_a_label ? `Statement A · ${c.source_a_label}` : "Statement A"} text={c.quote_a} tone="brick" active={activeId === c.id} />
+                        <QuoteBox label={c.source_b_label ? `Statement B · ${c.source_b_label}` : "Statement B"} text={c.quote_b} tone="brick" active={activeId === c.id} />
                       </div>
                       {open && (
                         <p className="border-t border-brick-line/60 px-4 py-2.5 text-[12px] leading-relaxed text-ink-soft">
@@ -360,7 +368,15 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest }: Props) 
       </div>
 
       {/* Decision centre */}
-      <DecisionCentre result={result} onSelect={selectRequirement} highlightMissing={activeId} />
+      <DecisionCentre
+        result={result}
+        onSelect={selectRequirement}
+        highlightMissing={activeId}
+        projectQuestions={projectQuestions}
+        selectedQuestionIds={selectedQuestionIds}
+        onToggleQuestion={onToggleQuestion}
+        sharePanel={sharePanel}
+      />
 
       {/* Footer actions */}
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
@@ -417,15 +433,42 @@ function EmptyNote({ title, body }: { title: string; body: string }) {
 }
 
 interface DecisionProps {
-  result: AnalysisResponse;
-  onSelect: (r: Requirement, kind: "confirmed" | "unclear") => void;
+  result: AnalysisResponseV3;
+  onSelect: (r: RequirementV3, kind: "confirmed" | "unclear") => void;
   highlightMissing: string | null;
+  projectQuestions?: ProjectQuestion[];
+  selectedQuestionIds?: Set<string>;
+  onToggleQuestion?: (id: string) => void;
+  sharePanel?: React.ReactNode;
 }
 
+const QUESTION_STATUS_LABEL: Record<string, string> = {
+  pending: "Not shared",
+  shared: "Shared — awaiting client",
+  answered: "Answered — revalidating",
+  under_review: "Under review",
+  resolved: "Resolved",
+  needs_further_clarification: "Needs further clarification",
+  withdrawn: "Withdrawn",
+};
+
+const QUESTION_STATUS_TONE: Record<string, string> = {
+  pending: "bg-paper-sunk text-ink-muted",
+  shared: "bg-slateblue-soft text-slateblue",
+  answered: "bg-amber-soft text-amber",
+  under_review: "bg-amber-soft text-amber",
+  resolved: "bg-teal-soft text-teal-deep",
+  needs_further_clarification: "bg-brick-soft text-brick",
+  withdrawn: "bg-paper-sunk text-ink-faint",
+};
+
 const DecisionCentre = (() => {
-  return function DecisionCentreInner({ result, onSelect, highlightMissing }: DecisionProps) {
+  return function DecisionCentreInner({ result, onSelect, highlightMissing, projectQuestions, selectedQuestionIds, onToggleQuestion, sharePanel }: DecisionProps) {
     const questions = result.questions;
     const { copied, failed, copy } = useCopy();
+    const statusByKey = new Map<string, ProjectQuestion>();
+    for (const pq of projectQuestions || []) statusByKey.set(pq.question_key, pq);
+    const selectable = Boolean(onToggleQuestion && selectedQuestionIds);
     const grouped = useMemo(
       () => ({
         blocker: questions.filter((q) => q.priority === "blocker"),
@@ -440,6 +483,14 @@ const DecisionCentre = (() => {
     };
 
     const reqById = (id: string) => [...result.confirmed_requirements, ...result.unclear_requirements].find((r) => r.id === id);
+    const questionKeyFor = (q: ClarificationQuestion): string => {
+      // The project's question rows are matched by normalised text (the backend key is a hash).
+      const norm = q.question.trim().replace(/\s+/g, " ").toLowerCase();
+      for (const pq of projectQuestions || []) {
+        if (pq.question.trim().replace(/\s+/g, " ").toLowerCase() === norm) return pq.id;
+      }
+      return "";
+    };
 
     return (
       <section id="decision-centre" className="mt-10 scroll-mt-20" aria-labelledby="sec-decisions">
@@ -453,6 +504,7 @@ const DecisionCentre = (() => {
               <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
                 Ranked by what blocks the scope. Each question is tied to a specific ambiguity, contradiction or missing decision — not a
                 generic request for “more details”.
+                {selectable && " Tick the questions you want the client to answer, then share a secure link."}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -474,6 +526,8 @@ const DecisionCentre = (() => {
             </p>
           )}
 
+          {sharePanel}
+
           {questions.length === 0 ? (
             <div className="px-6 py-8">
               <MessageCircleQuestion className="mb-2 h-5 w-5 text-teal" aria-hidden="true" />
@@ -486,16 +540,44 @@ const DecisionCentre = (() => {
           ) : (
             <ol className="divide-y divide-line">
               {questions.map((q, idx) => {
-                const linkedReqs = q.related_requirement_ids.map(reqById).filter(Boolean) as Requirement[];
+                const linkedReqs = q.related_requirement_ids.map(reqById).filter(Boolean) as RequirementV3[];
                 const isLinkedMissing = highlightMissing && (q.related_decision_id === highlightMissing || q.id === highlightMissing);
                 return (
                   <li key={q.id} className={`px-5 py-4 sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : ""}`} data-testid={`question-${q.id}`}>
                     <div className="flex items-start gap-3">
-                      <span className="mt-0.5 w-6 shrink-0 font-mono text-[12px] text-ink-faint">{String(idx + 1).padStart(2, "0")}</span>
+                      {selectable ? (
+                        <input
+                          type="checkbox"
+                          className="mt-1.5 h-4 w-4 shrink-0 accent-teal"
+                          aria-label={`Select question ${idx + 1} for the client`}
+                          checked={selectedQuestionIds!.has(questionKeyFor(q))}
+                          disabled={!questionKeyFor(q)}
+                          onChange={() => {
+                            const id = questionKeyFor(q);
+                            if (id) onToggleQuestion!(id);
+                          }}
+                          data-testid={`select-question-${q.id}`}
+                        />
+                      ) : (
+                        <span className="mt-0.5 w-6 shrink-0 font-mono text-[12px] text-ink-faint">{String(idx + 1).padStart(2, "0")}</span>
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex flex-wrap items-center gap-2">
                           <PriorityChip priority={q.priority} />
                           <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-muted">{QUESTION_KIND_LABEL[q.kind]}</span>
+                          {(() => {
+                            const pq = statusByKey.get(questionKeyFor(q));
+                            if (!pq) return null;
+                            return (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${QUESTION_STATUS_TONE[pq.status] ?? "bg-paper-sunk text-ink-muted"}`}
+                                data-testid={`question-status-${q.id}`}
+                              >
+                                {QUESTION_STATUS_LABEL[pq.status] ?? pq.status}
+                                {pq.round_number ? ` · Round ${pq.round_number}` : ""}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="text-[15px] font-medium leading-snug text-ink">{q.question}</p>
                         <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">

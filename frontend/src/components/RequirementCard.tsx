@@ -1,14 +1,14 @@
 import { ChevronDown, CircleCheck, CircleHelp, Quote, ShieldAlert, Sparkles } from "lucide-react";
 import { useState } from "react";
-import type { EvidenceSpan, Requirement } from "../types/analysis";
+import type { EvidenceSpanV3, RequirementV3 } from "../types/analysis";
 import { CATEGORY_LABEL, QUOTE_STATUS_LABEL } from "../utils/format";
 
 interface Props {
-  requirement: Requirement;
+  requirement: RequirementV3;
   variant: "confirmed" | "unclear";
   active: boolean;
   onSelect: () => void;
-  onFocusEvidence?: (span: EvidenceSpan | null) => void;
+  onFocusEvidence?: (span: EvidenceSpanV3 | null) => void;
   index: number;
 }
 
@@ -24,7 +24,27 @@ const FLAG_TEXT: Record<string, string> = {
   vague_wording: "Contains vague wording that needs a concrete decision.",
   contradiction: "Conflicts with another statement in the request.",
   ai_meta_instruction: "Instruction aimed at the AI — not a project requirement.",
+  optional_suggestion: "Tentative/optional wording — not a confirmed requirement.",
+  semantic_contradiction: "Semantic check: the interpretation conflicts with the evidence.",
+  semantic_not_entailed: "Semantic check: the evidence does not support the full interpretation.",
+  semantic_uncertain: "Semantic check: the meaning is uncertain.",
 };
+
+const RELATION_LABEL: Record<string, string> = {
+  entails: "Supported by evidence",
+  contradicts: "Conflicts with evidence",
+  not_entailed: "Not supported by evidence",
+  uncertain: "Uncertain",
+};
+
+function provenance(r: RequirementV3): string {
+  const ev = r.evidence[0];
+  if (!ev) return r.source_label || "";
+  const label = ev.source_label || r.source_label || "";
+  const loc = ev.location_label || "";
+  if (label && loc && loc !== label) return `${label} · ${loc}`;
+  return label || loc;
+}
 
 export function RequirementCard({ requirement: r, variant, active, onSelect, onFocusEvidence, index }: Props) {
   const [open, setOpen] = useState(false);
@@ -58,6 +78,11 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 pl-[44px] text-[11px] text-ink-muted">
         <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-soft">{CATEGORY_LABEL[r.category] ?? r.category}</span>
+        {provenance(r) && (
+          <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-muted" data-testid={`provenance-${r.id}`}>
+            {provenance(r)}
+          </span>
+        )}
         {r.is_inferred && <span className="font-medium text-amber">Inferred — not stated by client</span>}
         {r.ambiguity_terms.length > 0 && (
           <span className="inline-flex items-center gap-1 font-medium text-amber">
@@ -95,6 +120,10 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
                     <span className="mt-1 block text-[11px] not-italic text-ink-muted">
                       {QUOTE_STATUS_LABEL[r.quote_status] ?? r.quote_status}
                       {r.evidence.length > 0 && ` · characters ${r.evidence[0].start}–${r.evidence[0].end}`}
+                      {r.evidence.length > 0 && (r.evidence[0].source_label || r.evidence[0].location_label) && (
+                        <> · {[r.evidence[0].source_label, r.evidence[0].location_label].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ")}</>
+                      )}
+                      {r.evidence.length > 0 && r.evidence[0].speaker ? ` · speaker: ${r.evidence[0].speaker}` : ""}
                     </span>
                   </span>
                 </blockquote>
@@ -121,6 +150,28 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
                 <span className="font-medium text-ink-soft">{r.final_classification}</span>
               </p>
             </div>
+
+            {(r.semantic_checks?.length ?? 0) > 0 && (
+              <div data-testid={`semantic-${r.id}`}>
+                <div className="eyebrow mb-1">Meaning verification</div>
+                <ul className="space-y-1.5">
+                  {r.semantic_checks!.map((c, i) => (
+                    <li key={i} className="rounded-lg border border-line bg-paper px-2.5 py-1.5">
+                      <span className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-ink">
+                        <span className={c.relation === "entails" ? "text-teal-deep" : c.relation === "contradicts" || c.relation === "not_entailed" ? "text-brick" : "text-amber"}>
+                          {RELATION_LABEL[c.relation] ?? c.relation}
+                        </span>
+                        <span className="font-normal text-ink-muted">
+                          {c.method === "ai" ? "AI semantic verifier" : "deterministic semantic check"} · confidence {Math.round(c.confidence * 100)}%
+                        </span>
+                        {c.optional && <span className="text-amber">optional wording</span>}
+                      </span>
+                      {c.explanation && <span className="mt-0.5 block text-[12px] leading-relaxed text-ink-soft">{c.explanation}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {r.constraints.length > 0 && (
               <div>

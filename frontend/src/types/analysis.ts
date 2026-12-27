@@ -51,7 +51,12 @@ export interface Contradiction {
   evidence_b: EvidenceSpan | null;
   severity: Priority;
   related_requirement_ids: string[];
-  detected_by: "ai" | "rules" | "both";
+  detected_by: "ai" | "rules" | "both" | "semantic";
+  source_a_id?: string;
+  source_a_label?: string;
+  source_b_id?: string;
+  source_b_label?: string;
+  explanation?: string;
 }
 
 export interface ClarificationQuestion {
@@ -255,4 +260,201 @@ export class ApiError extends Error {
     this.details = detail.details || {};
     this.retryAfter = retryAfter;
   }
+}
+
+// --------------------------------------------------------------------------- Round 3: persistent projects
+
+export interface SourceSummary {
+  id: string;
+  kind: "text" | "pdf" | "docx" | "image" | "transcript" | "clarification_answer" | string;
+  label: string;
+  text?: string;
+  char_count?: number;
+  status?: string;
+  meta?: Record<string, unknown>;
+  created_at?: string;
+}
+
+export interface EvidenceSpanV3 extends EvidenceSpan {
+  source_id?: string;
+  source_label?: string;
+  source_kind?: string;
+  location_label?: string;
+  page_number?: number | null;
+  speaker?: string;
+  image_ref?: string;
+}
+
+export interface RequirementV3 extends Requirement {
+  source_id?: string;
+  source_label?: string;
+  stable_key?: string;
+  semantic_checks?: SemanticCheck[];
+  superseded_by?: string;
+  evidence: EvidenceSpanV3[];
+}
+
+export interface SemanticCheck {
+  check_id: string;
+  claim: string;
+  evidence_quote: string;
+  source_id: string;
+  relation: "entails" | "contradicts" | "not_entailed" | "uncertain";
+  confidence: number;
+  optional: boolean;
+  explanation: string;
+  method: "rules" | "ai";
+}
+
+export interface AnalysisResponseV3 extends Omit<AnalysisResponse, "confirmed_requirements" | "unclear_requirements"> {
+  confirmed_requirements: RequirementV3[];
+  unclear_requirements: RequirementV3[];
+  sources?: SourceSummary[];
+  analysis_version?: number;
+  clarification_context?: string;
+}
+
+export interface ProjectQuestion {
+  id: string;
+  question_key: string;
+  priority: Priority;
+  kind: ClarificationQuestion["kind"];
+  question: string;
+  why_it_matters: string;
+  related_requirement_ids: string[];
+  related_decision_key: string;
+  source_quotes: string[];
+  status: string;
+  round_id: string;
+  round_number: number | null;
+  resolution_summary: string;
+  answer_text: string;
+}
+
+export interface ShareTokenInfo {
+  id: string;
+  round_id: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_reason: string;
+  active: boolean;
+  use_count: number;
+  last_accessed_at: string | null;
+}
+
+export interface RoundQuestionInfo {
+  id: string;
+  round_id: string;
+  question_id: string;
+  status: string;
+  priority: Priority;
+  kind: ClarificationQuestion["kind"];
+  question: string;
+  why_it_matters: string;
+  related_requirement_ids: string[];
+  related_decision_key: string;
+  source_quotes: string[];
+  resolution_summary: string;
+  resolved_at: string | null;
+  updated_at: string;
+  answer_text: string;
+  answered_at: string | null;
+}
+
+export interface ClarificationRoundInfo {
+  id: string;
+  round_number: number;
+  status: string;
+  context_message: string;
+  created_at: string;
+  closed_at: string | null;
+  questions: RoundQuestionInfo[];
+  share_tokens: ShareTokenInfo[];
+  share_url?: string;
+  share_path?: string;
+  token?: string;
+}
+
+export interface BriefVersionInfo {
+  id: string;
+  version_number: number;
+  title: string;
+  source: "generated" | "manual_edit" | "regenerated" | string;
+  status: "current" | "pending_review" | "superseded" | string;
+  parent_version_id: string | null;
+  base_version_id: string | null;
+  content_hash: string;
+  created_at: string;
+  analysis_id: string | null;
+  markdown?: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  project_type: string;
+  status: string;
+  updated_at: string;
+  created_at: string;
+  source_count: number;
+  confirmed_count: number;
+  question_count: number;
+}
+
+export interface ProjectState {
+  project: {
+    id: string;
+    title: string;
+    project_type: string;
+    version: number;
+    current_analysis_id: string | null;
+    current_brief_version_id: string | null;
+    created_at: string;
+    updated_at: string;
+  };
+  analysis_id: string | null;
+  analysis_status: "none" | "queued" | "running" | "completed" | "failed" | "interrupted" | string;
+  analysis_version: number;
+  analysis_error: { code: string; message: string } | null;
+  analysis: AnalysisResponseV3 | null;
+  sources: SourceSummary[];
+  questions: ProjectQuestion[];
+  rounds: ClarificationRoundInfo[];
+  brief_versions: BriefVersionInfo[];
+  current_brief: BriefVersionInfo | null;
+  pending_brief: BriefVersionInfo | null;
+  share_tokens: ShareTokenInfo[];
+  owner_key?: string;
+}
+
+export interface ProjectEvent {
+  id: number;
+  type: string;
+  project_id: string;
+  round_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ClientRoundQuestion {
+  question_id: string;
+  status: string;
+  priority: Priority;
+  kind: ClarificationQuestion["kind"];
+  question: string;
+  why_it_matters: string;
+  context_quotes: string[];
+  answer_text: string;
+  resolution_summary: string;
+}
+
+export interface ClientRoundView {
+  project_title: string;
+  round_number: number;
+  status: string;
+  context_message: string;
+  expires_at: string;
+  questions: ClientRoundQuestion[];
+  progress: { answered: number; total: number };
 }
