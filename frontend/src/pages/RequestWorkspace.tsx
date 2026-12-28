@@ -64,6 +64,7 @@ function formatBytes(n: number): string {
 export function RequestWorkspace({ initialText, maxChars, health, healthChecked, errorMessage, onSubmit, allowUploads = false, busy = false }: Props) {
   const [text, setText] = useState(initialText);
   const [touched, setTouched] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [uploads, setUploads] = useState<UploadFileItem[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -78,14 +79,20 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
   const canSubmit = !overLimit && !tooShort && (!isEmpty || hasUploads) && !busy;
 
   const localError = useMemo(() => {
-    if (!touched) return null;
-    if (isEmpty && !hasUploads) return "Paste a client request first — the input is empty.";
-    if (tooShort && !hasUploads) return "That is too short to analyse. Add a sentence or two describing what the client wants.";
-    if (overLimit) return `This request is ${formatNumber(chars - maxChars)} characters over the ${formatNumber(maxChars)} character limit. Shorten it or split it into two analyses.`;
+    // The empty-input error only appears after a real submission attempt — never on blur or
+    // before the user submits. Sample clicks therefore cannot shift the layout mid-click.
+    if (isEmpty && !hasUploads) return attempted ? "Paste a client request first — the input is empty." : null;
+    if (tooShort && !hasUploads && (attempted || touched)) {
+      return "That is too short to analyse. Add a sentence or two describing what the client wants.";
+    }
+    if (overLimit && (attempted || touched)) {
+      return `This request is ${formatNumber(chars - maxChars)} characters over the ${formatNumber(maxChars)} character limit. Shorten it or split it into two analyses.`;
+    }
     return null;
-  }, [touched, isEmpty, tooShort, overLimit, chars, maxChars, hasUploads]);
+  }, [attempted, touched, isEmpty, tooShort, overLimit, chars, maxChars, hasUploads]);
 
   const submit = () => {
+    setAttempted(true);
     setTouched(true);
     if (!canSubmit) return;
     onSubmit(text, allowUploads && hasUploads ? uploads : undefined);
@@ -94,6 +101,7 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
   const loadSample = (sampleText: string) => {
     setText(sampleText);
     setTouched(false);
+    setAttempted(false);
   };
 
   const addFiles = (files: FileList | File[]) => {
@@ -185,7 +193,6 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                 setText(e.target.value);
                 if (!touched) setTouched(true);
               }}
-              onBlur={() => setTouched(true)}
               placeholder={"Paste the client's message here — exactly as they wrote it.\n\nFor example: “Hi, I need a website for my bakery with the menu and a contact form. Something modern. Budget around 50k, need it soon.”"}
               rows={10}
               spellCheck={false}
@@ -330,6 +337,7 @@ export function RequestWorkspace({ initialText, maxChars, health, healthChecked,
                   type="button"
                   onClick={() => loadSample(s.text)}
                   title={s.hint}
+                  data-testid={`sample-${s.id}`}
                   className="rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[12.5px] font-medium text-ink-soft transition hover:border-teal hover:bg-teal-soft/40 hover:text-teal-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
                 >
                   {s.label}

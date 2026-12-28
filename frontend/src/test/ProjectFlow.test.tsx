@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { analysisFixture, ORIGINAL_TEXT } from "./fixtures";
+import { SAMPLE_REQUESTS } from "../utils/samples";
 import type { ClientRoundView, ProjectState } from "../types/analysis";
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -285,6 +286,51 @@ describe("Persistent project flow (mocked network)", () => {
     expect(await screen.findByTestId("privacy-chip")).toHaveTextContent(/saved to your private project/i);
     expect(screen.queryByText(/nothing is stored on our servers/i)).toBeNull();
     expect(screen.getByText(/analyses are saved as projects/i)).toBeInTheDocument();
+  });
+
+  it("loads every sample request on the first click even after the textarea was focused, without submitting", async () => {
+    const fetchMock = mockApi();
+    const user = userEvent.setup();
+    render(<App />);
+    const box = (await screen.findByLabelText(/client request/i)) as HTMLTextAreaElement;
+
+    for (const sample of SAMPLE_REQUESTS) {
+      // Focus the empty textarea first: the previous blur-triggered validation shifted the
+      // layout between mousedown and mouseup and swallowed the first click on a sample.
+      await user.click(box);
+      await user.click(screen.getByTestId(`sample-${sample.id}`));
+      expect(box.value).toBe(sample.text);
+      expect(screen.queryByText(/paste a client request first/i)).toBeNull();
+      expect(screen.queryByText(/that is too short to analyse/i)).toBeNull();
+    }
+
+    // Selecting a sample never creates a project or starts an analysis.
+    const submitted = fetchMock.mock.calls.some(([u, init]) => {
+      const method = ((init as RequestInit | undefined)?.method || "GET").toUpperCase();
+      return String(u).endsWith("/api/projects") && method === "POST";
+    });
+    expect(submitted).toBe(false);
+  });
+
+  it("shows the empty-input error only after submission and clears it when a sample is selected", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    render(<App />);
+    const box = (await screen.findByLabelText(/client request/i)) as HTMLTextAreaElement;
+
+    // Focusing and leaving an empty box must not show an empty-input error.
+    await user.click(box);
+    await user.tab();
+    expect(screen.queryByText(/paste a client request first/i)).toBeNull();
+
+    // A genuine submission attempt still validates the empty input.
+    await user.click(screen.getByTestId("analyze-button"));
+    expect(await screen.findByText(/paste a client request first/i)).toBeInTheDocument();
+
+    // Selecting a sample loads valid content and clears the stale validation error.
+    await user.click(screen.getByTestId("sample-bakery"));
+    expect(box.value).toBe(SAMPLE_REQUESTS[0].text);
+    expect(screen.queryByText(/paste a client request first/i)).toBeNull();
   });
 
   it("selects questions by default, creates a share link and shows it once", async () => {

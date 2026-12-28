@@ -18,9 +18,11 @@ interface Props {
   selectedQuestionIds?: Set<string>;
   onToggleQuestion?: (id: string) => void;
   sharePanel?: React.ReactNode;
+  /** Existing project sources list + "Add more evidence" form, rendered in the context sidebar. */
+  sourcesPanel?: React.ReactNode;
 }
 
-export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQuestions, selectedQuestionIds, onToggleQuestion, sharePanel }: Props) {
+export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQuestions, selectedQuestionIds, onToggleQuestion, sharePanel, sourcesPanel }: Props) {
   const [activeKind, setActiveKind] = useState<HighlightKind | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [scrollTarget, setScrollTarget] = useState<EvidenceSpanV3 | null>(null);
@@ -65,6 +67,17 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
   const mediumCount = questions.filter((q) => q.priority === "medium").length;
   const errorWarnings = result.validation_warnings.filter((w) => w.severity === "error");
   const otherWarnings = result.validation_warnings.filter((w) => w.severity !== "error");
+
+  // Compact project context metrics — derived only from the current project state.
+  const openStatuses = new Set(["resolved", "withdrawn"]);
+  const hasProjectQuestions = Boolean(projectQuestions && projectQuestions.length > 0);
+  const openQuestions = hasProjectQuestions
+    ? projectQuestions!.filter((q) => !openStatuses.has(q.status)).length
+    : questions.length;
+  const openBlockers = hasProjectQuestions
+    ? projectQuestions!.filter((q) => q.priority === "blocker" && !openStatuses.has(q.status)).length
+    : blockerCount;
+  const hasOpenClarification = openQuestions > 0;
 
   const navItems = useMemo(() => {
     const items: Array<{ id: string; label: string; target: string }> = [{ id: "overview", label: "Overview", target: "overview" }];
@@ -178,11 +191,13 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
       {/* Split panel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left: evidence — fits its content and sticks beside the analysis on desktop */}
-        <section
-          className="paper-card flex flex-col overflow-hidden lg:sticky lg:top-[120px] lg:col-span-5 lg:max-h-[calc(100vh-144px)] lg:self-start"
-          aria-label="Original request with evidence"
+        {/* Left: sticky project context sidebar */}
+        <aside
+          className="thin-scroll space-y-4 lg:sticky lg:top-[120px] lg:col-span-5 lg:max-h-[calc(100vh-144px)] lg:self-start lg:overflow-y-auto lg:pr-1"
+          data-testid="project-context-sidebar"
+          aria-label="Project context"
         >
+          <section className="paper-card flex flex-col overflow-hidden" aria-label="Original request with evidence">
             <EvidenceViewer
               result={result}
               activeKind={activeKind}
@@ -206,7 +221,20 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                 });
               }}
             />
-        </section>
+          </section>
+
+          <ScopeOverview
+            templateName={result.project.template_name || result.project.project_type_label}
+            confirmedCount={confirmed.length}
+            openQuestions={openQuestions}
+            blockers={openBlockers}
+            hasOpenClarification={hasOpenClarification}
+            onReviewClarification={() => document.getElementById("decision-centre")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            onOpenBrief={onOpenBrief}
+          />
+
+          {sourcesPanel}
+        </aside>
 
         {/* Right: three separate classification sections */}
         <div className="space-y-6 lg:col-span-7">
@@ -403,6 +431,64 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 }
 
 /* ------------------------------------------------------------------ subcomponents */
+
+function ScopeOverview({
+  templateName,
+  confirmedCount,
+  openQuestions,
+  blockers,
+  hasOpenClarification,
+  onReviewClarification,
+  onOpenBrief,
+}: {
+  templateName: string;
+  confirmedCount: number;
+  openQuestions: number;
+  blockers: number;
+  hasOpenClarification: boolean;
+  onReviewClarification: () => void;
+  onOpenBrief: () => void;
+}) {
+  return (
+    <section className="paper-card px-4 py-3.5" aria-labelledby="sec-scope-overview" data-testid="scope-overview">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="sec-scope-overview" className="eyebrow !mb-0">
+          Scope overview
+        </h2>
+        {templateName && <span className="text-[11.5px] text-ink-muted">{templateName}</span>}
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line">
+        <div className="bg-paper-raised px-2.5 py-2" data-testid="scope-confirmed-count">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-muted">Confirmed</dt>
+          <dd className={`mt-0.5 text-[17px] font-semibold leading-none tabular-nums ${confirmedCount > 0 ? "text-teal-deep" : "text-ink-muted"}`}>
+            {confirmedCount}
+          </dd>
+        </div>
+        <div className="bg-paper-raised px-2.5 py-2" data-testid="scope-open-questions-count">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-muted">Open questions</dt>
+          <dd className={`mt-0.5 text-[17px] font-semibold leading-none tabular-nums ${openQuestions > 0 ? "text-amber" : "text-ink-muted"}`}>
+            {openQuestions}
+          </dd>
+        </div>
+        <div className="bg-paper-raised px-2.5 py-2" data-testid="scope-blockers-count">
+          <dt className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-muted">Blockers</dt>
+          <dd className={`mt-0.5 text-[17px] font-semibold leading-none tabular-nums ${blockers > 0 ? "text-brick" : "text-ink-muted"}`}>
+            {blockers}
+          </dd>
+        </div>
+      </dl>
+      <button
+        type="button"
+        onClick={hasOpenClarification ? onReviewClarification : onOpenBrief}
+        data-testid="context-next-action"
+        className="btn-primary btn-sm mt-3 w-full justify-between"
+      >
+        <span>{hasOpenClarification ? "Review client clarification questions" : "Open brief editor"}</span>
+        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </section>
+  );
+}
 
 function SectionNav({
   items,

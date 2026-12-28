@@ -196,7 +196,7 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
         </p>
       )}
 
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-5">
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-5 lg:max-h-[46vh]">
         <p className="whitespace-pre-wrap font-sans text-[15px] leading-[1.85] text-ink">
           {segments.map((seg, i) => {
             if (isPlain(seg)) return <span key={i}>{seg.text}</span>;

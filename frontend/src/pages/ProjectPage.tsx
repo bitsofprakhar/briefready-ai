@@ -2,12 +2,14 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
   Clock,
   Copy,
   FileText,
   KeyRound,
   MessageSquareText,
   Paperclip,
+  Plus,
   RefreshCw,
   Trash2,
   Wifi,
@@ -19,7 +21,7 @@ import { AnalyzingPanel } from "../components/AnalyzingPanel";
 import { SharePanel } from "../components/SharePanel";
 import { WorkflowBar } from "../components/WorkflowBar";
 import type { WorkflowStepKey } from "../utils/workflow";
-import { Notice, Pill, SectionHeader, Spinner } from "../components/ui";
+import { Notice, Pill, Spinner } from "../components/ui";
 import { BriefEditor } from "../pages/BriefEditor";
 import { ApiError } from "../types/analysis";
 import type { ConnectionState } from "../hooks/useProject";
@@ -415,6 +417,133 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     });
   };
 
+  const addSource = () => {
+    setAdding(true);
+    setActionError(null);
+    void addSources(projectId, { text: addText.trim() || undefined, files: addFiles.length ? addFiles : undefined })
+      .then(async () => {
+        setAddText("");
+        setAddFiles([]);
+        await refresh();
+      })
+      .catch((err) => setActionError(err instanceof ApiError ? err.message : "The source could not be added."))
+      .finally(() => setAdding(false));
+  };
+
+  // Existing project sources + "Add more evidence" form, rendered in the context sidebar.
+  const sourcesPanel = (
+    <section className="paper-card overflow-hidden" aria-labelledby="sec-sources" data-testid="sources-manager">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <div className="eyebrow mb-0.5">Project sources</div>
+          <h2 id="sec-sources" className="font-display text-[18px] leading-tight text-ink">
+            Documents &amp; transcripts
+          </h2>
+          <p className="mt-1 text-[12px] leading-relaxed text-ink-muted">
+            Sources behind the analysis. Raw files are never stored — only extracted text and references.
+          </p>
+        </div>
+        <span className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+          {sources.length} source{sources.length === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      <ul className="divide-y divide-line" data-testid="sources-list">
+        {sources.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center gap-2.5 px-4 py-2.5 text-[12.5px]">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-paper text-ink-muted">
+              {s.kind === "clarification_answer" ? (
+                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : s.kind === "text" ? (
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate font-medium text-ink">{s.label}</span>
+                <Pill tone={s.kind === "clarification_answer" ? "teal" : "neutral"}>{SOURCE_KIND_LABEL[s.kind] ?? s.kind}</Pill>
+              </span>
+              <span className="mt-0.5 block text-[11.5px] text-ink-muted">
+                {typeof s.char_count === "number" ? `${formatNumber(s.char_count)} characters` : ""}
+                {s.meta && typeof s.meta.page_count === "number" ? ` · ${String(s.meta.page_count)} page(s)` : ""}
+                {s.meta && s.meta.ocr_used ? " · text extracted with OCR" : ""}
+              </span>
+            </span>
+            {s.kind !== "clarification_answer" && (
+              <button
+                type="button"
+                className="btn-quiet text-brick"
+                disabled={busy}
+                onClick={() => void run(() => removeSource(projectId, s.id))}
+                aria-label={`Remove ${s.label}`}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <details className="group border-t border-line bg-paper" data-testid="add-evidence">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-[13px] font-medium text-ink transition hover:bg-paper-sunk/40">
+          <span className="flex items-center gap-1.5">
+            <Plus className="h-3.5 w-3.5 text-teal-deep" aria-hidden="true" /> Add more evidence
+          </span>
+          <ChevronDown className="h-3.5 w-3.5 text-ink-muted transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div className="space-y-3 border-t border-line px-4 py-3">
+          <div>
+            <label htmlFor="add-source-text" className="field-label">
+              Paste more client text (email, notes or transcript)
+            </label>
+            <textarea
+              id="add-source-text"
+              value={addText}
+              onChange={(e) => setAddText(e.target.value)}
+              rows={3}
+              placeholder="Paste additional client messages, notes or a transcript here…"
+              className="field resize-y text-[12.5px] leading-relaxed"
+              data-testid="add-source-text"
+            />
+          </div>
+          <div>
+            <label htmlFor="add-source-files" className="field-label">
+              Upload files (PDF, DOCX, PNG/JPG/WebP, TXT/MD)
+            </label>
+            <input
+              id="add-source-files"
+              type="file"
+              multiple
+              accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv"
+              onChange={(e) => setAddFiles(Array.from(e.target.files || []))}
+              className="block w-full rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[12px] text-ink-soft file:mr-2 file:rounded-md file:border-0 file:bg-ink file:px-2.5 file:py-1 file:text-[11.5px] file:text-paper"
+              data-testid="add-source-files"
+            />
+          </div>
+          {actionError && (
+            <Notice tone="error" className="!px-2.5 !py-2 !text-[12px]">
+              {actionError}
+            </Notice>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] leading-snug text-ink-muted">Then re-analyse to update the evidence.</span>
+            <button
+              type="button"
+              className="btn-primary btn-sm shrink-0"
+              disabled={busy || adding || (!addText.trim() && addFiles.length === 0)}
+              data-testid="add-source-submit"
+              onClick={addSource}
+            >
+              {adding ? "Adding…" : "Add source"}
+            </button>
+          </div>
+        </div>
+      </details>
+    </section>
+  );
+
   // ------------------------------------------------------------------ next best action (derived from state)
   const openQs = state.questions.filter((q) => q.status === "pending");
   const waitingQs = state.questions.filter((q) => q.status === "shared" || q.status === "answered" || q.status === "under_review");
@@ -636,102 +765,8 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
         selectedQuestionIds={selectedIds}
         onToggleQuestion={handleToggleQuestion}
         sharePanel={sharePanel}
+        sourcesPanel={sourcesPanel}
       />
-
-      {/* Sources manager */}
-      <section className="mx-auto max-w-page px-4 pb-16 sm:px-6 lg:px-10" aria-labelledby="sec-sources" data-testid="sources-manager">
-        <div className="paper-card overflow-hidden">
-          <div className="border-b border-line px-5 py-4 sm:px-6">
-            <SectionHeader
-              id="sec-sources"
-              eyebrow="Project sources"
-              title="Documents, screenshots and transcripts"
-              description="Add another source or remove one, then re-analyse. Raw files are never stored — only the extracted text and its source references."
-              className="mb-0"
-            />
-          </div>
-          <ul className="divide-y divide-line" data-testid="sources-list">
-            {sources.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-[13px] sm:px-6">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-paper text-ink-muted">
-                  {s.kind === "clarification_answer" ? <MessageSquareText className="h-4 w-4" aria-hidden="true" /> : s.kind === "text" ? <FileText className="h-4 w-4" aria-hidden="true" /> : <Paperclip className="h-4 w-4" aria-hidden="true" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate font-medium text-ink">{s.label}</span>
-                    <Pill tone={s.kind === "clarification_answer" ? "teal" : "neutral"}>{SOURCE_KIND_LABEL[s.kind] ?? s.kind}</Pill>
-                  </span>
-                  <span className="mt-0.5 block text-[11.5px] text-ink-muted">
-                    {typeof s.char_count === "number" ? `${formatNumber(s.char_count)} characters` : ""}
-                    {s.meta && typeof s.meta.page_count === "number" ? ` · ${String(s.meta.page_count)} page(s)` : ""}
-                    {s.meta && s.meta.ocr_used ? " · text extracted with OCR" : ""}
-                  </span>
-                </span>
-                {s.kind !== "clarification_answer" && (
-                  <button
-                    type="button"
-                    className="btn-quiet text-brick"
-                    disabled={busy}
-                    onClick={() => void run(() => removeSource(projectId, s.id))}
-                    aria-label={`Remove ${s.label}`}
-                  >
-                    Remove
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="border-t border-line bg-paper px-5 py-4 sm:px-6">
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div>
-                <label htmlFor="add-source-text" className="field-label">Paste more client text (email, notes or transcript)</label>
-                <textarea
-                  id="add-source-text"
-                  value={addText}
-                  onChange={(e) => setAddText(e.target.value)}
-                  rows={3}
-                  placeholder="Paste additional client messages, notes or a transcript here…"
-                  className="field resize-y leading-relaxed"
-                  data-testid="add-source-text"
-                />
-              </div>
-              <div className="flex flex-col justify-between gap-2">
-                <label className="block">
-                  <span className="field-label">Upload files (PDF, DOCX, PNG/JPG/WebP, TXT/MD)</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv"
-                    onChange={(e) => setAddFiles(Array.from(e.target.files || []))}
-                    className="block w-full rounded-lg border border-line bg-paper-raised px-2.5 py-1.5 text-[12.5px] text-ink-soft file:mr-2 file:rounded-md file:border-0 file:bg-ink file:px-2.5 file:py-1 file:text-[12px] file:text-paper"
-                    data-testid="add-source-files"
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="btn-primary self-start"
-                  disabled={busy || adding || (!addText.trim() && addFiles.length === 0)}
-                  data-testid="add-source-submit"
-                  onClick={() => {
-                    setAdding(true);
-                    setActionError(null);
-                    void addSources(projectId, { text: addText.trim() || undefined, files: addFiles.length ? addFiles : undefined })
-                      .then(async () => {
-                        setAddText("");
-                        setAddFiles([]);
-                        await refresh();
-                      })
-                      .catch((err) => setActionError(err instanceof ApiError ? err.message : "The source could not be added."))
-                      .finally(() => setAdding(false));
-                  }}
-                >
-                  {adding ? "Adding…" : "Add source"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
 import { analysisFixture, ORIGINAL_TEXT } from "./fixtures";
@@ -51,6 +51,23 @@ function mockProject(project: ProjectState, opts: { client?: ClientRoundView } =
     if (url.includes("/api/projects/proj1/events")) return sseEmpty();
     if (url.endsWith("/api/projects/proj1") && method === "GET") return jsonResponse(project);
     if (url.endsWith("/api/projects/proj1/changes")) return jsonResponse({ from_version: 1, to_version: 1, added: [], removed: [], changed: [] });
+    if (url.endsWith("/api/projects/proj1/sources") && method === "POST") {
+      const body = JSON.parse(String(init?.body || "{}")) as { text?: string };
+      const newSource: ProjectState["sources"][number] = {
+        id: "src2",
+        kind: "text",
+        label: "Pasted text",
+        char_count: body.text?.length ?? 0,
+        status: "active",
+      };
+      project.sources = [...project.sources, newSource];
+      return jsonResponse(newSource, 201);
+    }
+    if (url.includes("/api/projects/proj1/sources/") && method === "DELETE") {
+      const sourceId = url.split("/sources/")[1];
+      project.sources = project.sources.filter((s) => s.id !== sourceId);
+      return jsonResponse({ removed: true });
+    }
     if (url.endsWith("/api/projects/proj1/briefs/bv2") && method === "GET") {
       return jsonResponse({ ...project.pending_brief, markdown: "# Bakery Website\n\n## Confirmed requirements\n- Menu display — verified from the client answer\n- Order submission without onsite payment\n" });
     }
@@ -316,5 +333,63 @@ describe("Analysis workspace refinements", () => {
     expect(note).toHaveTextContent(/Menu structure/);
     // Classification is unchanged: it remains in Confirmed scope.
     expect(screen.getByRole("heading", { name: "Confirmed scope" })).toBeInTheDocument();
+  });
+
+  it("shows a project context sidebar with real scope counts, next action and sources management", async () => {
+    const project = baseState();
+    const fetchMock = mockProject(project);
+    window.history.replaceState({}, "", "/projects/proj1");
+    const user = userEvent.setup();
+    render(<App />);
+
+    const sidebar = await screen.findByTestId("project-context-sidebar");
+    expect(within(sidebar).getByLabelText("Original request with evidence")).toBeInTheDocument();
+    expect(within(sidebar).getByTestId("scope-overview")).toBeInTheDocument();
+    expect(screen.getByTestId("scope-confirmed-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("scope-open-questions-count")).toHaveTextContent("3");
+    expect(screen.getByTestId("scope-blockers-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("context-next-action")).toHaveTextContent(/Review client clarification questions/i);
+
+    // Existing sources manager now lives in the sidebar, with a collapsed Add more evidence control.
+    expect(within(sidebar).getByTestId("sources-manager")).toBeInTheDocument();
+    expect(within(sidebar).getByTestId("sources-list")).toHaveTextContent("Client request");
+    expect(screen.getAllByTestId("sources-manager")).toHaveLength(1);
+    const details = screen.getByTestId("add-evidence") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("Add more evidence")).toBeInTheDocument();
+    expect(within(details).getByTestId("add-source-text")).toBeInTheDocument();
+    expect(within(details).getByTestId("add-source-files")).toBeInTheDocument();
+    await user.click(within(details).getByText("Add more evidence"));
+    expect(details.open).toBe(true);
+
+    // Add more evidence through the existing form.
+    await user.type(screen.getByTestId("add-source-text"), "Additional client notes");
+    await user.click(screen.getByTestId("add-source-submit"));
+    await waitFor(() => expect(screen.getByTestId("sources-list")).toHaveTextContent("Pasted text"));
+    const postCall = fetchMock.mock.calls.find(([u, init]) => String(u).endsWith("/api/projects/proj1/sources") && ((init as RequestInit | undefined)?.method || "").toUpperCase() === "POST");
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({ text: "Additional client notes" });
+
+    // Remove an existing source from the sidebar.
+    await user.click(screen.getByRole("button", { name: "Remove Client request" }));
+    await waitFor(() => expect(screen.getByTestId("sources-list")).not.toHaveTextContent("Client request"));
+    expect(fetchMock.mock.calls.some(([u, init]) => String(u).includes("/api/projects/proj1/sources/src1") && ((init as RequestInit | undefined)?.method || "").toUpperCase() === "DELETE")).toBe(true);
+  });
+
+  it("points the context shortcut to the brief editor when no clarification questions remain open", async () => {
+    const base = baseState();
+    mockProject(
+      baseState({
+        questions: base.questions.map((q) => ({ ...q, status: "resolved", round_id: "r1", round_number: 1 })),
+      }),
+    );
+    window.history.replaceState({}, "", "/projects/proj1");
+    const user = userEvent.setup();
+    render(<App />);
+    const shortcut = await screen.findByTestId("context-next-action");
+    expect(shortcut).toHaveTextContent(/Open brief editor/i);
+    expect(screen.getByTestId("scope-open-questions-count")).toHaveTextContent("0");
+    expect(screen.getByTestId("scope-blockers-count")).toHaveTextContent("0");
+    await user.click(shortcut);
+    expect(await screen.findByRole("heading", { name: "Final brief editor" })).toBeInTheDocument();
   });
 });
