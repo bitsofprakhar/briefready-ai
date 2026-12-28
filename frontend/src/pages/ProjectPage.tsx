@@ -76,8 +76,8 @@ const STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" | "neutra
 };
 const STATUS_LABEL: Record<string, string> = {
   pending: "Not shared",
-  shared: "Awaiting client",
-  answered: "Answered — revalidating",
+  shared: "Waiting for client",
+  answered: "Answers received — revalidating",
   under_review: "Under review",
   resolved: "Resolved",
   needs_further_clarification: "Needs further clarification",
@@ -391,10 +391,14 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
   const sharePanel = (
     <SharePanel
       projectId={projectId}
+      projectTitle={analysis.project.title || state.project.title}
       questions={state.questions}
       selectedIds={selectedIds}
       rounds={state.rounds}
       tokens={state.share_tokens}
+      revalidating={revalidating}
+      analysisVersion={state.analysis_version}
+      pendingBriefVersion={state.pending_brief?.version_number ?? null}
       onChanged={async () => {
         await refresh();
       }}
@@ -436,7 +440,7 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
     };
   } else if (openQs.length > 0) {
     nextAction = {
-      text: `${openQs.length} question${openQs.length === 1 ? "" : "s"} ready to send. Review the selection, then share a secure link with your client.`,
+      text: `${openQs.length} question${openQs.length === 1 ? "" : "s"} ready to send. Review the selection, then generate a secure client clarification link.`,
       label: "Review & share",
       onClick: () => scrollTo("decision-centre"),
     };

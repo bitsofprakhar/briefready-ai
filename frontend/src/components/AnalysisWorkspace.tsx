@@ -498,7 +498,7 @@ const DecisionCentre = (() => {
               <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
                 Ranked by what blocks the scope. Each question is tied to a specific ambiguity, contradiction or missing decision — not a
                 generic request for “more details”.
-                {selectable && " Tick the questions you want the client to answer, then share a secure link."}
+                {selectable && " Tick the questions you want the client to answer, then generate a secure client clarification link below."}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -523,14 +523,16 @@ const DecisionCentre = (() => {
           {sharePanel}
 
           {questions.length === 0 ? (
-            <div className="px-6 py-8">
-              <MessageCircleQuestion className="mb-2 h-5 w-5 text-teal" aria-hidden="true" />
-              <p className="text-[14px] font-medium text-ink">No blocking questions</p>
-              <p className="mt-1 text-[13px] text-ink-muted">
-                The request was specific enough that no clarification questions were generated. You can still edit the brief to add your own
-                notes.
-              </p>
-            </div>
+            sharePanel ? null : (
+              <div className="px-6 py-8">
+                <MessageCircleQuestion className="mb-2 h-5 w-5 text-teal" aria-hidden="true" />
+                <p className="text-[14px] font-medium text-ink">No blocking questions</p>
+                <p className="mt-1 text-[13px] text-ink-muted">
+                  The request was specific enough that no clarification questions were generated. You can still edit the brief to add your own
+                  notes.
+                </p>
+              </div>
+            )
           ) : (
             <ol className="divide-y divide-line">
               {PRIORITY_ORDER.flatMap((priority) => {
@@ -568,12 +570,16 @@ const DecisionCentre = (() => {
                     return (
                       <li
                         key={q.id}
-                        className={`px-5 py-4 transition sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : selected ? "bg-teal-soft/25" : ""} ${isCollapsed ? "hidden" : ""}`}
+                        className={`px-5 py-4 transition sm:px-6 ${isLinkedMissing ? "bg-amber-soft/40" : selected ? "bg-teal-soft/30 shadow-[inset_3px_0_0_#0E6F66]" : ""} ${isCollapsed ? "hidden" : ""}`}
                         data-testid={`question-${q.id}`}
+                        data-selected={selected ? "true" : "false"}
                       >
                         <div className="flex items-start gap-3">
                           {selectable ? (
-                            <label className="-m-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition hover:bg-teal-soft/50">
+                            <label
+                              className="-m-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition hover:bg-teal-soft/50"
+                              title="Include this question in the client clarification link"
+                            >
                               <input
                                 type="checkbox"
                                 className="h-4 w-4 cursor-pointer accent-teal"
@@ -592,6 +598,11 @@ const DecisionCentre = (() => {
                           <div className="min-w-0 flex-1">
                             <div className="mb-1 flex flex-wrap items-center gap-2">
                               <PriorityChip priority={q.priority} />
+                              {selected && (
+                                <Pill tone="teal" data-testid={`selected-indicator-${q.id}`}>
+                                  <Check className="h-3 w-3" aria-hidden="true" /> Selected for client
+                                </Pill>
+                              )}
                               <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-muted">{QUESTION_KIND_LABEL[q.kind]}</span>
                               {pq && (
                                 <Pill tone={QUESTION_STATUS_TONE[pq.status] ?? "neutral"} data-testid={`question-status-${q.id}`}>
