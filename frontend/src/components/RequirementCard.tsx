@@ -1,6 +1,6 @@
-import { ChevronDown, CircleCheck, CircleHelp, Quote, ShieldAlert, Sparkles } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleHelp, ListChecks, Quote, ShieldAlert, Sparkles } from "lucide-react";
 import { useState } from "react";
-import type { EvidenceSpanV3, RequirementV3, SemanticCheck } from "../types/analysis";
+import type { EvidenceSpanV3, MissingDecision, RequirementV3, SemanticCheck } from "../types/analysis";
 import { CATEGORY_LABEL, QUOTE_STATUS_LABEL } from "../utils/format";
 import { Pill } from "./ui";
 
@@ -11,6 +11,8 @@ interface Props {
   onSelect: () => void;
   onFocusEvidence?: (span: EvidenceSpanV3 | null) => void;
   index: number;
+  /** Existing missing decisions linked to this requirement — shown as an explanation only. */
+  relatedDecisions?: MissingDecision[];
 }
 
 const FLAG_TEXT: Record<string, string> = {
@@ -81,37 +83,50 @@ function claritySummary(r: RequirementV3): { label: string; tone: "teal" | "ambe
   return { label: "Clear", tone: "teal" };
 }
 
-export function RequirementCard({ requirement: r, variant, active, onSelect, onFocusEvidence, index }: Props) {
+const CONFLICT_FLAGS = new Set(["contradiction", "negated_statement_as_requirement", "semantic_contradiction", "semantic_not_entailed"]);
+
+export function RequirementCard({ requirement: r, variant, active, onSelect, onFocusEvidence, index, relatedDecisions = [] }: Props) {
   const [open, setOpen] = useState(false);
   const hasFlags = r.review_flags.length > 0;
+  const isConflict = variant === "unclear" && r.review_flags.some((f) => CONFLICT_FLAGS.has(f));
   const Icon = variant === "confirmed" ? CircleCheck : hasFlags ? ShieldAlert : CircleHelp;
   const iconColor = variant === "confirmed" ? "text-teal" : hasFlags ? "text-brick" : "text-amber";
+  const accentColor = variant === "confirmed" ? "bg-teal" : isConflict ? "bg-brick" : "bg-amber";
   const support = supportSummary(r.semantic_checks ?? []);
   const clarity = claritySummary(r);
+  const supportedAndClear = variant === "confirmed" && support?.relation === "entails" && clarity.label === "Clear";
+  const showDecisionNote = supportedAndClear && relatedDecisions.length > 0;
 
   return (
     <article
       id={`req-${r.id}`}
       data-testid={`requirement-${r.id}`}
-      className={`group relative rounded-xl border bg-paper-raised transition ${
-        active ? "border-teal shadow-lift" : "border-line hover:border-line-strong"
+      className={`group relative overflow-hidden rounded-xl border bg-paper-raised transition ${
+        active
+          ? "border-teal shadow-lift"
+          : isConflict
+            ? "border-brick-line hover:border-brick/60"
+            : variant === "confirmed"
+              ? "border-line hover:border-teal-line"
+              : "border-line hover:border-amber-line"
       }`}
     >
-      <button type="button" onClick={onSelect} className="flex w-full items-start gap-3 px-4 pb-2 pt-3.5 text-left" aria-pressed={active}>
+      <span className={`absolute inset-y-0 left-0 w-[3px] ${accentColor}`} aria-hidden="true" />
+      <button type="button" onClick={onSelect} className="flex w-full items-start gap-3 px-4 pb-1.5 pt-3 text-left" aria-pressed={active}>
         <Icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${iconColor}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="font-mono text-[11px] font-medium text-ink-faint">{r.id}</span>
             <span className="text-[14.5px] font-semibold leading-snug text-ink">{r.title}</span>
           </span>
-          <span className="mt-1 block text-[13.5px] leading-relaxed text-ink-soft">{r.description}</span>
+          <span className="mt-0.5 block text-[13.5px] leading-relaxed text-ink-soft">{r.description}</span>
         </span>
       </button>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2.5 pl-[44px] text-[11px] text-ink-muted">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2 pl-[46px] text-[11.5px] text-ink-muted">
         <Pill tone="neutral">{CATEGORY_LABEL[r.category] ?? r.category}</Pill>
         {provenance(r) && (
-          <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-muted" data-testid={`provenance-${r.id}`}>
+          <span className="rounded bg-paper-sunk px-1.5 py-0.5 font-medium text-ink-soft" data-testid={`provenance-${r.id}`}>
             {provenance(r)}
           </span>
         )}
@@ -125,28 +140,48 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
 
       {/* Support vs clarity at a glance — keeps the default card scannable. */}
       {(support || variant === "unclear") && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2.5 pl-[44px]" data-testid={`verdict-${r.id}`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 pl-[46px]" data-testid={`verdict-${r.id}`}>
           {support && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted" title="Evidence support: does the quoted evidence entail this requirement?">
-              <span className="font-semibold uppercase tracking-[0.06em] text-ink-faint">Support</span>
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-soft" title="Evidence support: does the quoted evidence entail this requirement?">
+              <span className="font-semibold uppercase tracking-[0.05em] text-ink-muted">Support check</span>
               <Pill tone={support.tone}>{RELATION_LABEL[support.relation] ?? support.relation}</Pill>
             </span>
           )}
-          <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted" title="Clarity: is the requirement specific enough to act on?">
-            <span className="font-semibold uppercase tracking-[0.06em] text-ink-faint">Clarity</span>
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-soft" title="Clarity: is the requirement specific enough to act on?">
+            <span className="font-semibold uppercase tracking-[0.05em] text-ink-muted">Clarity check</span>
             <Pill tone={clarity.tone}>{clarity.label}</Pill>
           </span>
         </div>
       )}
 
-      <div className="border-t border-line/70 px-4 py-1.5 pl-[44px]">
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="btn-quiet -ml-2">
+      {showDecisionNote && (
+        <div
+          className="mx-4 mb-2 ml-[46px] flex items-start gap-2 rounded-lg border border-slateblue-line/70 bg-slateblue-soft/45 px-2.5 py-2 text-[12px] leading-relaxed text-ink-soft"
+          data-testid={`decision-note-${r.id}`}
+        >
+          <ListChecks className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slateblue" aria-hidden="true" />
+          <span>
+            <span className="font-semibold text-ink">Supported and clearly stated.</span> This is confirmed scope, but it still needs
+            implementation decision{relatedDecisions.length === 1 ? "" : "s"}:{" "}
+            {relatedDecisions.slice(0, 2).map((d) => d.title).join("; ")}
+            {relatedDecisions.length > 2 ? ` and ${relatedDecisions.length - 2} more` : ""}.
+          </span>
+        </div>
+      )}
+
+      <div className="border-t border-line/70 bg-paper/40 px-4 py-1 pl-[46px]">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-teal-deep transition hover:bg-teal-soft/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal"
+        >
           <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           {open ? "Hide details" : "Why this classification?"}
         </button>
 
         {open && (
-          <div className="mt-1 space-y-3.5 pb-3 text-[12.5px] leading-relaxed text-ink-soft" data-testid={`details-${r.id}`}>
+          <div className="mt-1 space-y-3.5 pb-3 text-[13px] leading-relaxed text-ink-soft" data-testid={`details-${r.id}`}>
             <div>
               <div className="eyebrow mb-1">Evidence</div>
               {r.source_quote ? (
@@ -154,7 +189,7 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
                   <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
                   <span>
                     “{r.source_quote}”
-                    <span className="mt-1 block text-[11px] not-italic text-ink-muted">
+                    <span className="mt-1 block text-[11.5px] not-italic text-ink-muted">
                       {QUOTE_STATUS_LABEL[r.quote_status] ?? r.quote_status}
                       {r.evidence.length > 0 && ` · characters ${r.evidence[0].start}–${r.evidence[0].end}`}
                       {r.evidence.length > 0 && (r.evidence[0].source_label || r.evidence[0].location_label) && (
@@ -190,22 +225,22 @@ export function RequirementCard({ requirement: r, variant, active, onSelect, onF
 
             {(r.semantic_checks?.length ?? 0) > 0 && (
               <div data-testid={`semantic-${r.id}`}>
-                <div className="eyebrow mb-1">Meaning verification</div>
-                <p className="mb-2 text-[12px] leading-relaxed text-ink-muted">
-                  Two separate checks: <strong className="font-medium text-ink-soft">support</strong> asks whether the quoted evidence entails this
-                  requirement; <strong className="font-medium text-ink-soft">clarity</strong> asks whether the wording is specific enough to act on.
+                <div className="eyebrow mb-1">Semantic verification</div>
+                <p className="mb-2 text-[12.5px] leading-relaxed text-ink-soft">
+                  Two separate checks: <strong className="font-semibold text-ink">support</strong> asks whether the quoted evidence entails this
+                  requirement; <strong className="font-semibold text-ink">clarity</strong> asks whether the wording is specific enough to act on.
                 </p>
                 <ul className="space-y-1.5">
                   {r.semantic_checks!.map((c, i) => (
                     <li key={i} className="rounded-lg border border-line bg-paper px-2.5 py-2">
-                      <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium text-ink">
+                      <span className="flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-ink">
                         <Pill tone={RELATION_TONE[c.relation] ?? "amber"}>{RELATION_LABEL[c.relation] ?? c.relation}</Pill>
                         <span className="font-normal text-ink-muted">
                           {c.method === "ai" ? "AI semantic verifier" : "deterministic check"} · confidence {Math.round(c.confidence * 100)}%
                         </span>
                         {c.optional && <Pill tone="amber">optional wording</Pill>}
                       </span>
-                      {c.explanation && <span className="mt-1 block text-[12px] leading-relaxed text-ink-soft">{c.explanation}</span>}
+                      {c.explanation && <span className="mt-1 block text-[12.5px] leading-relaxed text-ink-soft">{c.explanation}</span>}
                     </li>
                   ))}
                 </ul>

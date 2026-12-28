@@ -182,6 +182,16 @@ function StageGlyph({ stageKey, className = "h-4 w-4" }: { stageKey: StageKey; c
   return <CheckCircle2 className={className} aria-hidden="true" />;
 }
 
+const STAGE_ACCENT: Record<StageKey, string> = {
+  awaiting: "bg-slateblue",
+  partial: "bg-amber",
+  received: "bg-amber",
+  revalidating: "bg-amber",
+  resolved: "bg-teal",
+  brief_updated: "bg-teal",
+  closed: "bg-line-strong",
+};
+
 interface Props {
   projectId: string;
   projectTitle?: string;
@@ -356,27 +366,27 @@ export function SharePanel({
   const createdExpiryText = createdExpiresAt ? `Link ${expiryLabel(createdExpiresAt)}` : `Link expires in ${createdDays} day${createdDays === 1 ? "" : "s"}`;
 
   return (
-    <div className="border-b border-line bg-paper-sunk/40 px-5 py-5 sm:px-6" data-testid="share-panel">
+    <div className="border-b border-line bg-paper-sunk/40 px-5 py-5 sm:px-6 sm:py-6" data-testid="share-panel">
       <section aria-labelledby="clarification-workspace-title" className="space-y-4">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-teal-soft text-teal-deep">
-              <Users className="h-4 w-4" aria-hidden="true" />
+            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-line bg-teal-soft text-teal-deep">
+              <Users className="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <div className="eyebrow mb-1">Client collaboration</div>
-              <h3 id="clarification-workspace-title" className="font-display text-[22px] leading-tight text-ink">
+              <h3 id="clarification-workspace-title" className="font-display text-[24px] leading-tight text-ink sm:text-[26px]">
                 Client Clarification Workspace
               </h3>
-              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-                Turn the selected questions into a secure link your client can answer without an account. Answers arrive here automatically,
-                become new evidence and trigger requirement revalidation.
+              <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-ink-soft">
+                Select the questions you want answered, create a secure link, and receive your client's answers here automatically as new
+                evidence.
               </p>
             </div>
           </div>
           <span
-            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-paper-raised px-2.5 py-1 text-[12px] font-medium text-ink-soft"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper-raised px-3 py-1.5 text-[12.5px] font-semibold text-ink-soft"
             data-testid="selected-question-count"
           >
             <span className={`h-1.5 w-1.5 rounded-full ${selected.length > 0 ? "bg-teal" : "bg-line-strong"}`} aria-hidden="true" />
@@ -397,16 +407,16 @@ export function SharePanel({
         ) : (
           <>
             {/* Three-step workflow */}
-            <ol className="grid gap-2 sm:grid-cols-3" data-testid="clarification-steps" aria-label="How client clarification works">
+            <ol className="grid gap-2.5 sm:grid-cols-3" data-testid="clarification-steps" aria-label="How client clarification works">
               {WORKFLOW_STEPS.map((step, i) => {
                 const state = stepStates[i];
                 const { Icon } = step;
                 return (
                   <li
                     key={step.title}
-                    className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${
+                    className={`flex h-full items-start gap-2.5 rounded-xl border px-3 py-3 ${
                       state === "current"
-                        ? "border-teal-line bg-teal-soft/50"
+                        ? "border-teal-line bg-teal-soft/55"
                         : state === "done"
                           ? "border-line bg-paper-raised"
                           : "border-line bg-paper-raised/70"
@@ -426,11 +436,11 @@ export function SharePanel({
                       {state === "done" ? <Check className="h-3.5 w-3.5" /> : i + 1}
                     </span>
                     <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 text-[12.5px] font-semibold leading-snug text-ink">
+                      <span className="flex items-center gap-1.5 text-[13px] font-semibold leading-snug text-ink">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-teal-deep" aria-hidden="true" />
                         {step.title}
                       </span>
-                      <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-muted">{step.detail}</span>
+                      <span className="mt-1 block text-[12px] leading-relaxed text-ink-muted">{step.detail}</span>
                     </span>
                   </li>
                 );
@@ -439,9 +449,9 @@ export function SharePanel({
 
             {/* Selection summary — counts come from the real selection state */}
             <div className="flex flex-wrap items-center gap-1.5" data-testid="selection-breakdown">
-              <span className="text-[12px] font-medium text-ink-soft">Selected for the client:</span>
+              <span className="text-[12.5px] font-medium text-ink-soft">Selected for the client:</span>
               {selected.length === 0 ? (
-                <span className="text-[12px] text-ink-muted">no questions selected yet</span>
+                <span className="text-[12.5px] text-ink-muted">no questions selected yet</span>
               ) : (
                 <>
                   {selectedByPriority.blocker > 0 && (
@@ -464,7 +474,7 @@ export function SharePanel({
             </div>
 
             {/* Form */}
-            <div className="rounded-xl border border-line bg-paper-raised p-3.5 sm:p-4">
+            <div className="rounded-xl border border-line bg-paper-raised p-4 sm:p-5">
               <div className="grid gap-3 sm:grid-cols-[1fr_170px]">
                 <label className="block">
                   <span className="field-label">Short message for your client (optional)</span>
@@ -496,14 +506,14 @@ export function SharePanel({
               )}
 
               <div className="mt-3.5">
-                <p className="max-w-2xl text-[12.5px] leading-relaxed text-ink-soft">
+                <p className="max-w-2xl text-[13px] leading-relaxed text-ink-soft">
                   Generate a secure link and share it with your client via WhatsApp or email. No client account is required. Answers
                   automatically appear in your workspace.
                 </p>
                 <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                   <button
                     type="button"
-                    className="btn-primary btn-lg w-full sm:w-auto"
+                    className="btn-primary btn-lg w-full shadow-lift sm:w-auto"
                     onClick={() => void share()}
                     disabled={busy || selected.length === 0}
                     data-testid="share-with-client"
@@ -512,10 +522,10 @@ export function SharePanel({
                     {busy ? "Generating link…" : "Generate Client Clarification Link"}
                   </button>
                   {selected.length === 0 && (
-                    <span className="text-[12px] text-ink-muted">Select at least one question in the list below to enable link generation.</span>
+                    <span className="text-[12.5px] text-ink-muted">Select at least one question in the list below to enable link generation.</span>
                   )}
                 </div>
-                <p className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-muted" data-testid="share-not-sent-note">
+                <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-relaxed text-ink-muted" data-testid="share-not-sent-note">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
                   <span>Generating a link does not send a message automatically — you choose how to share it once it is ready.</span>
                 </p>
@@ -524,15 +534,16 @@ export function SharePanel({
 
             {/* Generated-link experience */}
             {createdLink && (
-              <div className="rounded-xl border border-teal-line bg-teal-soft/60 p-4 shadow-sheet sm:p-5" data-testid="created-link" role="status" aria-live="polite">
+              <div className="relative overflow-hidden rounded-xl border border-teal-line bg-teal-soft/65 p-4 pl-5 shadow-sheet sm:p-5 sm:pl-6" data-testid="created-link" role="status" aria-live="polite">
+                <span className="absolute inset-y-0 left-0 w-[3px] bg-teal" aria-hidden="true" />
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-paper text-teal-deep">
+                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-paper text-teal-deep">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <h4 className="font-display text-[19px] leading-tight text-ink">Your client clarification link is ready.</h4>
-                      <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-soft">
+                      <h4 className="font-display text-[21px] leading-tight text-ink">Your client clarification link is ready.</h4>
+                      <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
                         Copy the link or share it directly. Nothing has been sent automatically.
                       </p>
                     </div>
@@ -600,25 +611,32 @@ export function SharePanel({
 
             {/* Live collaboration status — derived from existing state and real-time updates */}
             {latestRound && liveStage && (
-              <div className="rounded-xl border border-line bg-paper-raised px-4 py-3.5" data-testid="collaboration-status" data-stage={liveStage.key} role="status" aria-live="polite">
+              <div
+                className="relative overflow-hidden rounded-xl border border-line bg-paper-raised px-4 py-4 pl-5 shadow-sheet sm:pl-6"
+                data-testid="collaboration-status"
+                data-stage={liveStage.key}
+                role="status"
+                aria-live="polite"
+              >
+                <span className={`absolute inset-y-0 left-0 w-[3px] ${STAGE_ACCENT[liveStage.key]}`} aria-hidden="true" />
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-teal-soft text-teal-deep">
-                      <StageGlyph stageKey={liveStage.key} className="h-3.5 w-3.5" />
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-teal-line bg-teal-soft text-teal-deep">
+                      <StageGlyph stageKey={liveStage.key} className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13.5px] font-semibold text-ink" data-testid="collaboration-status-label">
+                        <span className="text-[14px] font-semibold text-ink" data-testid="collaboration-status-label">
                           {liveStage.label}
                         </span>
                         <Pill tone={liveStage.tone}>{STATUS_LABEL[latestRound.status] ?? latestRound.status}</Pill>
                       </div>
-                      <p className="mt-0.5 text-[12px] leading-relaxed text-ink-soft" data-testid="collaboration-status-detail">
+                      <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-soft" data-testid="collaboration-status-detail">
                         {liveStage.detail}
                       </p>
                     </div>
                   </div>
-                  <span className="text-[11.5px] font-medium text-ink-muted">Round {latestRound.round_number}</span>
+                  <span className="text-[12px] font-medium text-ink-muted">Round {latestRound.round_number}</span>
                 </div>
 
                 <div className="mt-3">

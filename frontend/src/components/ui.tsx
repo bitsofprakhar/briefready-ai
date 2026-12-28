@@ -100,10 +100,10 @@ export function SectionHeader({
         <h2 id={id} className="font-display text-[21px] leading-tight text-ink">
           {title}
         </h2>
-        {description && <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-muted">{description}</p>}
+        {description && <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">{description}</p>}
       </div>
       {(meta || action) && (
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-muted">
           {meta}
           {action}
         </div>

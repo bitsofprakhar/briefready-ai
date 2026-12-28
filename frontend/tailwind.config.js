@@ -12,8 +12,8 @@ export default {
         ink: {
           DEFAULT: "#1C2430",
           soft: "#3A4452",
-          muted: "#667080",
-          faint: "#98A0AC",
+          muted: "#56606E",
+          faint: "#737C89",
         },
         line: {
           DEFAULT: "#DED8CB",
@@ -55,7 +55,7 @@ export default {
         xl2: "1.1rem",
       },
       maxWidth: {
-        page: "1440px",
+        page: "1520px",
       },
     },
   },

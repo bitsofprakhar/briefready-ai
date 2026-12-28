@@ -1,6 +1,6 @@
 import { ArrowRight, Copy, Check, MessageCircleQuestion, ShieldAlert, ListChecks, CircleDot, Info, TriangleAlert, ChevronDown } from "lucide-react";
 import type { ClarificationQuestion } from "../types/analysis";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AnalysisResponseV3, Contradiction, EvidenceSpanV3, MissingDecision, ProjectQuestion, RequirementV3 } from "../types/analysis";
 import { useCopy } from "../hooks/useCopy";
 import { CATEGORY_LABEL, QUESTION_KIND_LABEL, formatBudget, formatQuestionsForCopy, formatTimeline } from "../utils/format";
@@ -66,10 +66,32 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
   const errorWarnings = result.validation_warnings.filter((w) => w.severity === "error");
   const otherWarnings = result.validation_warnings.filter((w) => w.severity !== "error");
 
+  const navItems = useMemo(() => {
+    const items: Array<{ id: string; label: string; target: string }> = [{ id: "overview", label: "Overview", target: "overview" }];
+    if (confirmed.length > 0) items.push({ id: "confirmed", label: "Confirmed Scope", target: "confirmed-scope" });
+    if (unclear.length > 0) items.push({ id: "unclear", label: "Needs Clarification", target: "unclear-scope" });
+    if (contradictions.length > 0) items.push({ id: "contradictions", label: "Contradictions", target: "contradictions-scope" });
+    if (missing.length > 0) items.push({ id: "missing", label: "Missing Decisions", target: "missing-scope" });
+    if (questions.length > 0) items.push({ id: "clarification", label: "Client Clarification", target: "decision-centre" });
+    return items;
+  }, [confirmed.length, unclear.length, contradictions.length, missing.length, questions.length]);
+
+  const missingByRequirement = useMemo(() => {
+    const map = new Map<string, MissingDecision[]>();
+    for (const m of missing) {
+      for (const rid of m.related_requirement_ids) {
+        const list = map.get(rid) ?? [];
+        list.push(m);
+        map.set(rid, list);
+      }
+    }
+    return map;
+  }, [missing]);
+
   return (
     <div className="mx-auto max-w-page px-4 pb-24 pt-6 sm:px-6 lg:px-10">
       {/* Project header */}
-      <section className="mb-5">
+      <section id="overview" className="mb-5 scroll-mt-32">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
             <div className="mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-ink-muted">
@@ -86,7 +108,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
             <h1 className="font-display text-[30px] font-medium leading-tight tracking-tight text-ink sm:text-[36px]">
               {result.project.title}
             </h1>
-            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-ink-soft">
+            <p className="mt-2 max-w-2xl text-[15.5px] leading-relaxed text-ink-soft">
               {result.project.objective || result.project.summary}
             </p>
           </div>
@@ -151,11 +173,16 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
         </section>
       )}
 
+      {/* Sticky section navigation */}
+      <SectionNav items={navItems} onOpenBrief={onOpenBrief} />
+
       {/* Split panel */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: evidence */}
-        <section className="paper-card overflow-hidden lg:col-span-5 xl:col-span-5" aria-label="Original request with evidence">
-          <div className="lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-96px)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left: evidence — fits its content and sticks beside the analysis on desktop */}
+        <section
+          className="paper-card flex flex-col overflow-hidden lg:sticky lg:top-[120px] lg:col-span-5 lg:max-h-[calc(100vh-144px)] lg:self-start"
+          aria-label="Original request with evidence"
+        >
             <EvidenceViewer
               result={result}
               activeKind={activeKind}
@@ -179,20 +206,19 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                 });
               }}
             />
-          </div>
         </section>
 
         {/* Right: three separate classification sections */}
         <div className="space-y-6 lg:col-span-7">
           {/* Contradictions band (only when relevant) — the most urgent finding, shown first */}
           {contradictions.length > 0 && (
-            <section aria-labelledby="sec-contradictions" className="rounded-xl2 border border-brick-line bg-brick-soft/60 p-4 sm:p-5">
+            <section id="contradictions-scope" aria-labelledby="sec-contradictions" className="scroll-mt-32 rounded-xl2 border border-brick-line bg-brick-soft/60 p-4 sm:p-5">
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <ShieldAlert className="h-[18px] w-[18px] text-brick" aria-hidden="true" />
-                <h2 id="sec-contradictions" className="font-display text-[19px] text-ink">
+                <h2 id="sec-contradictions" className="font-display text-[21px] text-ink">
                   Contradictions in the request
                 </h2>
-                <span className="ml-auto text-[11.5px] font-medium text-brick">{contradictions.length} found</span>
+                <span className="ml-auto text-[12px] font-medium text-brick">{contradictions.length} found</span>
               </div>
               <div className="space-y-3">
                 {contradictions.map((c) => {
@@ -231,7 +257,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
           )}
 
           {/* 1. Confirmed scope */}
-          <section aria-labelledby="sec-confirmed">
+          <section id="confirmed-scope" aria-labelledby="sec-confirmed" className="scroll-mt-32">
             <SectionHeader
               id="sec-confirmed"
               title="Confirmed scope"
@@ -252,6 +278,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                     index={i}
                     active={activeId === r.id}
                     onSelect={() => selectRequirement(r, "confirmed")}
+                    relatedDecisions={missingByRequirement.get(r.id) ?? []}
                     onFocusEvidence={(span) => {
                       setActiveId(r.id);
                       setActiveKind("confirmed");
@@ -264,7 +291,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
           </section>
 
           {/* 2. Needs clarification */}
-          <section aria-labelledby="sec-unclear">
+          <section id="unclear-scope" aria-labelledby="sec-unclear" className="scroll-mt-32">
             <SectionHeader
               id="sec-unclear"
               title="Needs clarification"
@@ -282,6 +309,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                     index={i}
                     active={activeId === r.id}
                     onSelect={() => selectRequirement(r, "unclear")}
+                    relatedDecisions={missingByRequirement.get(r.id) ?? []}
                     onFocusEvidence={(span) => {
                       setActiveId(r.id);
                       setActiveKind("unclear");
@@ -294,7 +322,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
           </section>
 
           {/* 3. Missing decisions */}
-          <section aria-labelledby="sec-missing">
+          <section id="missing-scope" aria-labelledby="sec-missing" className="scroll-mt-32">
             <SectionHeader
               id="sec-missing"
               title="Missing decisions"
@@ -321,19 +349,19 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
                             <Pill tone="neutral">{CATEGORY_LABEL[m.category] ?? m.category}</Pill>
                           </span>
                           <span className="mt-1 block text-[13.5px] leading-relaxed text-ink-soft">{m.description}</span>
-                          <span className="mt-1.5 block text-[12.5px] leading-relaxed text-ink-muted">
+                          <span className="mt-1.5 block text-[13px] leading-relaxed text-ink-muted">
                             <span className="font-medium text-ink-soft">Why it matters: </span>
                             {m.why_it_matters}
                           </span>
                         </span>
                       </button>
                       <div className="px-4 pb-3 pl-[60px]">
-                        <p className="text-[12px] leading-relaxed text-ink-muted">
+                        <p className="text-[12.5px] leading-relaxed text-ink-muted">
                           <span className="font-medium text-ink-soft">Question for the client: </span>
                           {m.suggested_question}
                         </p>
                         {m.source === "validation" && (
-                          <p className="mt-1 text-[11px] text-ink-faint">Detected by deterministic validation — the request never mentions this.</p>
+                          <p className="mt-1 text-[11.5px] text-ink-muted">Detected by deterministic validation — the request never mentions this.</p>
                         )}
                       </div>
                     </article>
@@ -376,6 +404,90 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
 
 /* ------------------------------------------------------------------ subcomponents */
 
+function SectionNav({
+  items,
+  onOpenBrief,
+}: {
+  items: Array<{ id: string; label: string; target: string }>;
+  onOpenBrief: () => void;
+}) {
+  const [active, setActive] = useState(items[0]?.target ?? "overview");
+  const key = items.map((i) => i.target).join("|");
+
+  useEffect(() => {
+    const targets = key.split("|").filter(Boolean);
+    const onScroll = () => {
+      const offset = 132;
+      let current = targets[0] ?? "";
+      let best = -Infinity;
+      for (const target of targets) {
+        const el = document.getElementById(target);
+        if (!el) continue;
+        const top = el.getBoundingClientRect().top;
+        if (top - offset <= 0 && top > best) {
+          best = top;
+          current = target;
+        }
+      }
+      const doc = document.documentElement;
+      if (targets.length > 0 && window.innerHeight + window.scrollY >= doc.scrollHeight - 8) {
+        const last = targets[targets.length - 1];
+        if (document.getElementById(last)) current = last;
+      }
+      setActive((prev) => (prev === current ? prev : current));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [key]);
+
+  return (
+    <nav
+      aria-label="Analysis sections"
+      data-testid="section-nav"
+      className="sticky top-[64px] z-20 mb-5 rounded-xl border border-line bg-paper/95 px-2 py-1.5 shadow-sheet backdrop-blur-sm"
+    >
+      <div className="flex items-center gap-1.5">
+        <div className="thin-scroll flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+          <span className="hidden shrink-0 pl-1.5 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-muted xl:inline">
+            On this page
+          </span>
+          {items.map((item) => {
+            const isActive = active === item.target;
+            return (
+              <a
+                key={item.id}
+                href={`#${item.target}`}
+                onClick={() => setActive(item.target)}
+                aria-current={isActive ? "location" : undefined}
+                data-testid={`section-nav-${item.id}`}
+                className={`inline-flex h-7 shrink-0 items-center rounded-lg px-2.5 text-[12px] font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal ${
+                  isActive ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
+        </div>
+        <span className="h-4 w-px shrink-0 bg-line" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onOpenBrief}
+          data-testid="section-nav-brief"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] font-semibold text-teal-deep transition hover:bg-teal-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal sm:px-2.5"
+        >
+          Final Brief <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 function Fact({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: "normal" | "good" | "missing" | "alert" }) {
   const toneCls = {
     normal: "text-ink",
@@ -386,15 +498,15 @@ function Fact({ label, value, sub, tone }: { label: string; value: string; sub?:
   return (
     <div className="min-w-0 bg-paper-raised px-4 py-3">
       <dt className="eyebrow">{label}</dt>
-      <dd className={`mt-1 text-[15px] font-medium leading-snug ${toneCls}`}>{value}</dd>
-      {sub && <dd className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-ink-muted">“{sub.length > 110 ? sub.slice(0, 107) + "…" : sub}”</dd>}
+      <dd className={`mt-1 text-[15.5px] font-medium leading-snug ${toneCls}`}>{value}</dd>
+      {sub && <dd className="mt-1 line-clamp-2 text-[12px] leading-snug text-ink-muted">“{sub.length > 110 ? sub.slice(0, 107) + "…" : sub}”</dd>}
     </div>
   );
 }
 
 function QuoteBox({ label, text, active }: { label: string; text: string; active: boolean }) {
   return (
-    <div className={`rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed ${active ? "border-brick/60 bg-brick-soft/70 text-ink" : "border-line bg-paper text-ink-soft"}`}>
+    <div className={`rounded-lg border px-3 py-2 text-[13px] leading-relaxed ${active ? "border-brick/60 bg-brick-soft/70 text-ink" : "border-line bg-paper text-ink-soft"}`}>
       <div className="eyebrow mb-0.5 !text-[10px]">{label}</div>
       <span className="text-ink">“{text}”</span>
     </div>
@@ -487,15 +599,15 @@ const DecisionCentre = (() => {
     };
 
     return (
-      <section id="decision-centre" className="mt-10 scroll-mt-20" aria-labelledby="sec-decisions">
+      <section id="decision-centre" className="mt-10 scroll-mt-32" aria-labelledby="sec-decisions">
         <div className="paper-card overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
             <div className="min-w-0">
               <div className="eyebrow mb-1">Decision centre</div>
-              <h2 id="sec-decisions" className="font-display text-[24px] leading-tight text-ink">
+              <h2 id="sec-decisions" className="font-display text-[26px] leading-tight text-ink">
                 Questions to ask before you quote
               </h2>
-              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+              <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-ink-soft">
                 Ranked by what blocks the scope. Each question is tied to a specific ambiguity, contradiction or missing decision — not a
                 generic request for “more details”.
                 {selectable && " Tick the questions you want the client to answer, then generate a secure client clarification link below."}

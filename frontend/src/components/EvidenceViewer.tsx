@@ -132,7 +132,7 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
   const meta = activeSource?.meta || {};
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-5 py-2.5">
         <span className="eyebrow">Original source</span>
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
@@ -196,7 +196,7 @@ export function EvidenceViewer({ result, activeKind, activeId, onSelect, scrollT
         </p>
       )}
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-5 py-5">
+      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-5">
         <p className="whitespace-pre-wrap font-sans text-[15px] leading-[1.85] text-ink">
           {segments.map((seg, i) => {
             if (isPlain(seg)) return <span key={i}>{seg.text}</span>;

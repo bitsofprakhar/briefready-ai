@@ -242,3 +242,79 @@ describe("Client page refinements", () => {
     expect(el).toHaveTextContent(/Ask the person who sent it to share a new link/i);
   });
 });
+
+describe("Analysis workspace refinements", () => {
+  it("shows sticky section navigation only for sections present and links to the brief editor", async () => {
+    mockProject(baseState());
+    window.history.replaceState({}, "", "/projects/proj1");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByTestId("section-nav")).toBeInTheDocument();
+    expect(screen.getByTestId("section-nav-overview")).toHaveTextContent("Overview");
+    expect(screen.getByTestId("section-nav-confirmed")).toHaveTextContent("Confirmed Scope");
+    expect(screen.getByTestId("section-nav-unclear")).toHaveTextContent("Needs Clarification");
+    expect(screen.getByTestId("section-nav-contradictions")).toHaveTextContent("Contradictions");
+    expect(screen.getByTestId("section-nav-missing")).toHaveTextContent("Missing Decisions");
+    expect(screen.getByTestId("section-nav-clarification")).toHaveTextContent("Client Clarification");
+    expect(screen.getByTestId("section-nav-brief")).toHaveTextContent("Final Brief");
+    // In-page links target the real section anchors.
+    expect(screen.getByTestId("section-nav-confirmed")).toHaveAttribute("href", "#confirmed-scope");
+    expect(screen.getByTestId("section-nav-clarification")).toHaveAttribute("href", "#decision-centre");
+    await user.click(screen.getByTestId("section-nav-confirmed"));
+    expect(screen.getByTestId("section-nav-confirmed")).toHaveAttribute("aria-current", "location");
+    await user.click(screen.getByTestId("section-nav-brief"));
+    expect(await screen.findByRole("heading", { name: "Final brief editor" })).toBeInTheDocument();
+  });
+
+  it("hides navigation items for sections without content", async () => {
+    const base = baseState();
+    mockProject(
+      baseState({
+        analysis: { ...base.analysis!, contradictions: [], missing_decisions: [], questions: [] },
+        questions: [],
+      }),
+    );
+    window.history.replaceState({}, "", "/projects/proj1");
+    render(<App />);
+    await screen.findByTestId("section-nav");
+    expect(screen.getByTestId("section-nav-confirmed")).toBeInTheDocument();
+    expect(screen.getByTestId("section-nav-unclear")).toBeInTheDocument();
+    expect(screen.getByTestId("section-nav-brief")).toBeInTheDocument();
+    expect(screen.queryByTestId("section-nav-contradictions")).toBeNull();
+    expect(screen.queryByTestId("section-nav-missing")).toBeNull();
+    expect(screen.queryByTestId("section-nav-clarification")).toBeNull();
+  });
+
+  it("explains when a supported, clear requirement still needs implementation decisions", async () => {
+    const base = baseState();
+    const supported = {
+      ...base.analysis!.confirmed_requirements[0],
+      semantic_checks: [
+        { check_id: "R1", claim: "Online menu", evidence_quote: "with an online menu", source_id: "src1", relation: "entails" as const, confidence: 0.95, optional: false, explanation: "The quote directly states the menu.", method: "ai" as const },
+      ],
+    };
+    mockProject(
+      baseState({
+        analysis: {
+          ...base.analysis!,
+          confirmed_requirements: [supported],
+          missing_decisions: [{ ...base.analysis!.missing_decisions[0], id: "MD-1", title: "Menu structure", related_requirement_ids: ["R1"] }],
+        },
+      }),
+    );
+    window.history.replaceState({}, "", "/projects/proj1");
+    render(<App />);
+    expect(await screen.findByTestId("requirement-R1")).toBeInTheDocument();
+    const verdict = screen.getByTestId("verdict-R1");
+    expect(verdict).toHaveTextContent(/Support check/);
+    expect(verdict).toHaveTextContent(/Supported by evidence/);
+    expect(verdict).toHaveTextContent(/Clarity check/);
+    expect(verdict).toHaveTextContent(/Clear/);
+    const note = screen.getByTestId("decision-note-R1");
+    expect(note).toHaveTextContent(/Supported and clearly stated/);
+    expect(note).toHaveTextContent(/still needs implementation decision/);
+    expect(note).toHaveTextContent(/Menu structure/);
+    // Classification is unchanged: it remains in Confirmed scope.
+    expect(screen.getByRole("heading", { name: "Confirmed scope" })).toBeInTheDocument();
+  });
+});
