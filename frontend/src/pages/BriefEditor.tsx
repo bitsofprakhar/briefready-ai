@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowLeft, Check, Clock, Copy, Eye, FilePenLine, RotateC
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AnalysisResponseV3, BriefVersionInfo } from "../types/analysis";
+import type { AnalysisResponseV3, BriefReadiness, BriefVersionInfo, ClarificationProgress } from "../types/analysis";
 import { useCopy } from "../hooks/useCopy";
 import { useBriefDraft } from "../hooks/useBriefDraft";
 import { PriorityChip } from "../components/PriorityChip";
@@ -29,6 +29,10 @@ export interface BriefServerProps {
   versions: BriefVersionInfo[];
   current: BriefVersionInfo | null;
   pending: BriefVersionInfo | null;
+  /** Real persisted readiness from project state (Issue 6). Never claims client approval. */
+  readiness?: BriefReadiness | null;
+  clarification?: ClarificationProgress | null;
+  revalidating?: boolean;
   onChanged: () => void | Promise<void>;
 }
 
@@ -179,6 +183,30 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
   const pendingDecisions = result.missing_decisions;
   const openQuestions = result.questions;
 
+  // Readiness (Issue 6): prefer the persisted project state; otherwise derive from this analysis.
+  const blockingDecisions = pendingDecisions.filter((m) => m.priority === "blocker").length;
+  const derivedUnresolvedQuestions = openQuestions.length;
+  const derivedReady =
+    pendingDecisions.length === 0 && result.contradictions.length === 0 && result.unclear_requirements.length === 0 && openQuestions.length === 0;
+  const readiness: BriefReadiness =
+    server?.readiness ??
+    (derivedReady
+      ? {
+          ready: true,
+          blocking_decisions: 0,
+          unresolved_questions: 0,
+          label: "Ready for Final Review",
+          detail: "All required decisions are resolved. Review the brief and confirm the scope before sending.",
+        }
+      : {
+          ready: false,
+          blocking_decisions: blockingDecisions,
+          unresolved_questions: derivedUnresolvedQuestions,
+          label: "Draft Brief — Clarification Pending",
+          detail: `${blockingDecisions} blocking decision${blockingDecisions === 1 ? "" : "s"} and ${derivedUnresolvedQuestions} unresolved question${derivedUnresolvedQuestions === 1 ? "" : "s"} remain. Review these before finalizing the project scope.`,
+        });
+  const revalidating = Boolean(server?.revalidating);
+
   const handleCopy = async () => {
     await copy(draft.getCopyableText());
   };
@@ -231,6 +259,62 @@ export function BriefEditor({ result, onBackToAnalysis, onNewRequest, server }: 
             {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
             {copied ? "Copied brief" : "Copy brief"}
           </button>
+        </div>
+      </div>
+
+      {/* Brief readiness indicator (Issue 6) — derived from persisted project state */}
+      <div
+        className={`mb-4 rounded-xl border px-4 py-3 ${
+          readiness.ready ? "border-teal-line bg-teal-soft/60" : "border-amber-line bg-amber-soft/70"
+        }`}
+        data-testid="brief-readiness"
+        data-ready={readiness.ready ? "true" : "false"}
+        role="status"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span
+              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border bg-paper ${
+                readiness.ready ? "border-teal-line text-teal-deep" : "border-amber-line text-amber"
+              }`}
+            >
+              {readiness.ready ? <Check className="h-4 w-4" aria-hidden="true" /> : <AlertTriangle className="h-4 w-4" aria-hidden="true" />}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-[13.5px] font-semibold ${readiness.ready ? "text-teal-deep" : "text-ink"}`} data-testid="brief-readiness-label">
+                  {readiness.label}
+                </span>
+                {revalidating && <Pill tone="amber">Revalidation in progress</Pill>}
+                {server?.clarification && !revalidating && (server.clarification.questions_total ?? 0) > 0 && (
+                  <Pill tone={server.clarification.fully_resolved ? "teal" : "neutral"}>
+                    Responses {server.clarification.responses_complete ? "complete" : `${server.clarification.responses_received}/${server.clarification.questions_total}`} · Resolved{" "}
+                    {server.clarification.questions_resolved}/{server.clarification.questions_total}
+                  </Pill>
+                )}
+              </div>
+              {readiness.detail && (
+                <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-soft" data-testid="brief-readiness-detail">
+                  {readiness.detail}
+                </p>
+              )}
+              {!readiness.ready && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px] text-ink-muted">
+                  {readiness.blocking_decisions > 0 && (
+                    <span data-testid="readiness-blockers">
+                      {readiness.blocking_decisions} blocking decision{readiness.blocking_decisions === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  {readiness.unresolved_questions > 0 && (
+                    <span data-testid="readiness-unresolved">
+                      {readiness.unresolved_questions} unresolved question{readiness.unresolved_questions === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  <span>Unresolved items are not part of confirmed scope. You can still edit the brief now.</span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

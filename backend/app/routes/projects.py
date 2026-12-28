@@ -16,7 +16,7 @@ from collections.abc import AsyncGenerator
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -638,6 +638,16 @@ async def client_submit_answers(
     except AppError as exc:
         db.rollback()
         return _error_response(exc)
+    except IntegrityError as exc:
+        # Concurrent duplicate submission with the same idempotency key: the other request won
+        # the unique constraint. Resolve against the persisted submission instead of failing.
+        db.rollback()
+        raced = svc.resolve_idempotent_submission(db, round_obj, payload["answers"], idempotency_key, settings)
+        if raced is None:
+            log_event("database_error", error=type(exc).__name__, detail=_error_detail(exc))
+            return _error_response(_db_unavailable(exc))
+        response, created = raced
+        analysis = None
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         return _error_response(_db_unavailable(exc))

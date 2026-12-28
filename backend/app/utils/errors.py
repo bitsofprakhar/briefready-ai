@@ -120,6 +120,11 @@ class IdempotencyConflictError(AppError):
     code = "idempotency_conflict"
 
 
+class AnswerLockedError(AppError):
+    status_code = 409
+    code = "answer_locked"
+
+
 class VersionConflictError(AppError):
     status_code = 409
     code = "version_conflict"

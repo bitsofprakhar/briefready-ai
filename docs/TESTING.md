@@ -561,3 +561,28 @@ Audit-driven UI/UX refinement only; backend, API, schema and AI pipeline unchang
 New refinement tests (`src/test/Refinement.test.tsx`): workflow stage derivation (clarify → resolve → finalize, brief view does not mark Resolve done), workflow bar + next action, question preselection regression (questions arriving after the first render), support-vs-clarity verdicts on requirement cards, regenerated-brief diff summary, brief-page workflow bar, client page answered state and partial submit, helpful expired-link state.
 
 Bugs found and fixed in the refinement: question preselection on fresh projects; workflow "Resolve" wrongly done on the brief page; 401 console error for fresh visitors on the home page; small checkbox hit areas.
+
+---
+
+# Final Round 3 reliability fixes (2026-12-29)
+
+| Check | Result |
+| --- | --- |
+| Backend deterministic suite (`pytest --ignore=tests/test_live_gemini.py --ignore=tests/test_live_regressions.py`) | **225 passed** (13 new in `tests/test_final_round3_fixes.py`) |
+| Backend live-regression fixtures (`tests/test_live_regressions.py`, no AI calls) | **28 passed** |
+| Backend live Gemini (`tests/test_live_gemini.py`, real API) | **4 passed** |
+| Backend lint | `ruff check app tests` — All checks passed |
+| Frontend Vitest (`src/test/FinalRound3.test.tsx` adds 12 tests) | **78 passed** in 8 files |
+| Frontend typecheck / lint / build | clean / clean / built |
+| Local two-session browser run on the built SPA (fixture extractor, two independent browser contexts) | **48/48** |
+| Minimal real-Gemini API workflow (temporary local DB, not production) | create → 8 questions → round (7-day link) → 4 valid answers → revalidation v2 → 4/4 resolved, budget/timeline updated, readable brief, locked edit refused `409 answer_locked` |
+
+## Regression coverage added
+
+- **Answer locking (Issue 1):** submitted answers render read-only (`client-submitted-answer-*`), only unanswered questions stay editable, partial submission works, a second partial submission uses a new idempotency key while retries reuse the original key, the send button is hidden when nothing new remains, and the server enforces immutability with `409 answer_locked` (the existing `409 idempotency_conflict` remains for a reused key with different answers). A concurrent duplicate submission race is resolved against the persisted submission.
+- **Validation (Issue 4):** `n.a`, `TBD`, `Not sure`, `Maybe`, `Later`, keyboard mash, whitespace and off-topic answers do not resolve questions; `Not applicable` is accepted only for optional capability questions; short contextually valid answers (`Yes`, `No`, `₹50,000`) resolve their questions.
+- **Responses vs resolved (Issue 3):** persisted `clarification` progress (`responses_received`/`questions_resolved`/status) and per-round `resolution` counts; the freelancer workspace, round history, client page and brief readiness use real persisted state.
+- **Question deduplication (Issue 2):** decision identifiers + decision intents consolidate overlapping backend/database and developer-account/store questions while distinct questions sharing keywords remain separate; resolved decisions are filtered out of later analyses.
+- **Expiry (Issue 5):** server `validity_days` and exact expiry timestamp drive the display; the remaining-day count is capped at the issued validity so a 7-day link never shows 8 days; the server remains authoritative for expiry/revocation.
+- **Brief readiness and readability (Issues 6–7):** `brief_readiness` in project state with dynamic blocking/unresolved counts; legacy/stateless briefs derive it from the analysis; brief sources use `Client clarification` and `Original client request`, with the full question and round shown instead of truncated internal headings.
+- **Multiple rounds (Issue 8):** round 2 re-asks unresolved questions; round 1 answers remain in history unchanged while their evidence sources become inactive (superseded) so the regenerated brief reflects the latest verified evidence only.

@@ -1,21 +1,26 @@
 import { AlertTriangle, ArrowRight, Check, Clock, Lock, RefreshCw, Send, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getClientRound, submitClientAnswers } from "../services/api";
-import { ApiError, type ClientRoundView } from "../types/analysis";
+import { ApiError, type ClientRoundQuestion, type ClientRoundView } from "../types/analysis";
 import { PRIORITY_LABEL } from "../utils/format";
+import { describeExpiry } from "../utils/expiry";
 import { Pill, Spinner, type Tone } from "../components/ui";
 
 interface Props {
   token: string;
 }
 
-type PageState = "loading" | "ready" | "submitting" | "submitted" | "error";
+type PageState = "loading" | "ready" | "submitting" | "error";
 
 const PRIORITY_TONE: Record<string, Tone> = {
   blocker: "brick",
   high: "amber",
   medium: "slate",
 };
+
+const SUBMITTED_MESSAGE = "Your answers have been submitted successfully and shared with the freelancer.";
+const LOCKED_NOTICE =
+  "Submitted answers are locked to preserve project history. If you need to correct an answer, please contact your freelancer to request another clarification round.";
 
 function newIdempotencyKey(): string {
   try {
@@ -24,6 +29,13 @@ function newIdempotencyKey(): string {
     // ignore
   }
   return `sub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** A submitted answer is locked; only genuinely unanswered questions remain editable. */
+function isLocked(q: ClientRoundQuestion): boolean {
+  if (q.locked) return true;
+  if (q.answer_text && q.answer_text.trim().length > 0) return true;
+  return ["answered", "under_review", "resolved", "needs_further_clarification", "superseded"].includes(q.status);
 }
 
 function errorCopy(code: string): { title: string; body: string; icon: "expired" | "revoked" | "invalid" | "generic"; hint?: string } {
@@ -83,52 +95,82 @@ export function ClientClarificationPage({ token }: Props) {
   const [error, setError] = useState<ApiError | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [idempotencyKey] = useState<string>(() => newIdempotencyKey());
-  const [submittedCount, setSubmittedCount] = useState(0);
+  const [submittedNow, setSubmittedNow] = useState(false);
+  const [justSubmittedIds, setJustSubmittedIds] = useState<string[]>([]);
+  // One idempotency key per distinct submission payload: retries of the same submission reuse
+  // the key; a genuinely new submission (different answers) gets a new key.
+  const pendingKeyRef = useRef<{ signature: string; key: string } | null>(null);
+
+  const applyRound = useCallback((data: ClientRoundView) => {
+    setRound(data);
+    const initial: Record<string, string> = {};
+    for (const q of data.questions) {
+      // Submitted answers are read-only — they are never placed in the editable draft state.
+      initial[q.question_id] = isLocked(q) ? "" : q.answer_text || "";
+    }
+    setAnswers(initial);
+  }, []);
 
   const load = useCallback(async () => {
     setState("loading");
     setError(null);
+    setSubmitError(null);
     try {
       const data = await getClientRound(token);
-      setRound(data);
-      const initial: Record<string, string> = {};
-      for (const q of data.questions) initial[q.question_id] = q.answer_text || "";
-      setAnswers(initial);
+      applyRound(data);
       setState("ready");
     } catch (err) {
       if (err instanceof ApiError) setError(err);
       else setError(new ApiError(0, { code: "network_error", message: "Connection problem.", retryable: true, details: {} }));
       setState("error");
     }
-  }, [token]);
+  }, [token, applyRound]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const questions = useMemo(() => round?.questions ?? [], [round]);
-  const editable = useMemo(() => questions.filter((q) => q.status !== "resolved" && q.status !== "withdrawn"), [questions]);
+  const editable = useMemo(
+    () => questions.filter((q) => !isLocked(q) && q.status !== "withdrawn" && q.status !== "resolved" && q.status !== "superseded"),
+    [questions],
+  );
   const filled = editable.filter((q) => (answers[q.question_id] || "").trim().length > 0);
   const total = questions.length;
-  const answered = questions.filter((q) => (answers[q.question_id] || "").trim().length > 0).length;
+  const submitted = questions.filter((q) => isLocked(q)).length;
+  // "Answered" counts locked submitted answers plus draft answers typed on editable questions.
+  const answered = Math.min(total, submitted + filled.length);
+  const resolved = questions.filter((q) => q.status === "resolved").length;
+  const needsFollowUp = questions.filter((q) => q.status === "needs_further_clarification").length;
+  const underReview = questions.filter((q) => q.status === "answered" || q.status === "under_review").length;
+  const supersededCount = questions.filter((q) => q.status === "superseded").length;
+  const fullyResolved = total > 0 && resolved === total;
   const progressPct = total > 0 ? Math.round((answered / total) * 100) : 0;
 
   const submit = async () => {
     setSubmitError(null);
     const payload = editable
       .map((q) => ({ question_id: q.question_id, answer_text: (answers[q.question_id] || "").trim() }))
-      .filter((a) => a.answer_text.length > 0);
+      .filter((a) => a.answer_text.length > 0)
+      .sort((a, b) => a.question_id.localeCompare(b.question_id));
     if (payload.length === 0) {
-      setSubmitError("Enter an answer for at least one question before submitting.");
+      setSubmitError("Enter an answer for at least one unanswered question before submitting.");
       return;
     }
+    const signature = JSON.stringify(payload);
+    if (!pendingKeyRef.current || pendingKeyRef.current.signature !== signature) {
+      pendingKeyRef.current = { signature, key: newIdempotencyKey() };
+    }
+    const key = pendingKeyRef.current.key;
+    const idsSent = payload.map((p) => p.question_id);
     setState("submitting");
     try {
-      const res = await submitClientAnswers(token, payload, idempotencyKey);
-      setRound(res.round);
-      setSubmittedCount(res.submission.accepted_question_ids.length);
-      setState("submitted");
+      const res = await submitClientAnswers(token, payload, key);
+      pendingKeyRef.current = null;
+      applyRound(res.round);
+      setJustSubmittedIds(idsSent);
+      setSubmittedNow(true);
+      setState("ready");
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "link_expired" || err.code === "link_revoked" || err.code === "link_invalid" || err.code === "round_closed") {
@@ -136,7 +178,33 @@ export function ClientClarificationPage({ token }: Props) {
           setState("error");
           return;
         }
-        setSubmitError(err.message);
+        if (err.code === "answer_locked") {
+          // Someone (or another tab) already submitted one of these answers. Reload the
+          // authoritative state; unsent answers for other questions are kept.
+          pendingKeyRef.current = null;
+          try {
+            const fresh = await getClientRound(token);
+            setRound(fresh);
+            setAnswers((prev) => {
+              const next: Record<string, string> = {};
+              for (const q of fresh.questions) {
+                if (isLocked(q)) continue;
+                if (idsSent.includes(q.question_id) && prev[q.question_id]) next[q.question_id] = prev[q.question_id];
+              }
+              return next;
+            });
+            setSubmitError("Some of these answers were already submitted and are now locked. Your other answers are kept — review the remaining questions and send again.");
+          } catch {
+            setSubmitError("Some of these answers were already submitted and are now locked. Reload the page to see the latest state.");
+          }
+          setState("ready");
+          return;
+        }
+        if (err.code === "idempotency_conflict" || err.code === "unexpected_response") {
+          setSubmitError("Your answers could not be sent because the page was out of date. Reload the latest questions — your unsent answers are kept.");
+        } else {
+          setSubmitError(err.message || "Your answers could not be sent. Please try again — nothing was lost.");
+        }
       } else {
         setSubmitError("Your answers could not be sent. Check your connection and try again — nothing was lost.");
       }
@@ -192,43 +260,15 @@ export function ClientClarificationPage({ token }: Props) {
 
   if (!round) return null;
 
-  if (state === "submitted") {
-    return (
-      <ClientShell>
-        <div className="paper-card overflow-hidden" data-testid="client-submitted">
-          <div className="flex items-start gap-3 border-b border-teal-line bg-teal-soft/60 px-6 py-6">
-            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-line bg-paper text-teal-deep">
-              <Check className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="eyebrow mb-1 !text-teal-deep">Answers sent</div>
-              <h1 className="font-display text-[24px] leading-tight text-ink sm:text-[28px]">Thank you — your answers were received</h1>
-            </div>
-          </div>
-          <div className="px-6 py-5">
-            <p className="text-[15px] leading-relaxed text-ink">
-              {submittedCount} answer{submittedCount === 1 ? " was" : "s were"} sent for <strong>{round.project_title}</strong>. The
-              freelancer has been notified and will review them.
-            </p>
-            <div className="mt-4 rounded-lg border border-line bg-paper px-4 py-3 text-[13.5px] text-ink-soft">
-              <p className="font-medium text-ink">Still have more to add?</p>
-              <p className="mt-0.5">You can come back to this page and update your answers while the link is active.</p>
-              <button type="button" className="btn-ghost btn-sm mt-3" onClick={() => void load()}>
-                Back to the questions
-              </button>
-            </div>
-          </div>
-        </div>
-      </ClientShell>
-    );
-  }
-
   const submitting = state === "submitting";
+  const expiry = describeExpiry(round.expires_at, { validityDays: round.validity_days ?? null, serverTime: round.server_time ?? null });
+  const progressTone = fullyResolved ? "bg-teal" : submitted > 0 ? "bg-amber" : "bg-slateblue";
+  const allLocked = total > 0 && editable.length === 0;
 
   return (
     <ClientShell>
       <div className="space-y-4">
-        {/* Header: why you are here + progress */}
+        {/* Header: why you are here + real progress */}
         <header className="paper-card overflow-hidden">
           <div className="border-b border-line px-5 py-5 sm:px-6">
             <div className="eyebrow mb-1.5">Clarification questions · Round {round.round_number}</div>
@@ -241,20 +281,59 @@ export function ClientClarificationPage({ token }: Props) {
             <p className="text-[13.5px] leading-relaxed text-ink-soft">
               Your freelancer has a few questions before they can confirm the scope of your project. Answer as many as you can — you can send
               answers in parts, and you do not need an account. Specific details (dates, numbers, choices) help more than “not sure”.
+              Once submitted, an answer is locked to preserve project history.
             </p>
             <div className="mt-3" data-testid="client-progress">
               <div className="mb-1.5 flex items-center justify-between text-[12px] text-ink-muted">
                 <span>
                   {answered} of {total} answered
                 </span>
-                <span className="tabular-nums">{progressPct}%</span>
+                <span className="tabular-nums">{submitted} of {total} submitted</span>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-paper-sunk" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={answered}>
-                <div className="h-full rounded-full bg-teal transition-all" style={{ width: `${progressPct}%` }} />
+              <div className="h-2 overflow-hidden rounded-full bg-paper-sunk" role="progressbar" aria-label="Responses submitted" aria-valuemin={0} aria-valuemax={total} aria-valuenow={answered}>
+                <div className={`h-full rounded-full transition-all ${progressTone}`} style={{ width: `${progressPct}%` }} />
               </div>
+              {total > 0 && submitted > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]" data-testid="client-resolution-summary">
+                  <span className={fullyResolved ? "text-teal-deep" : "text-ink-soft"}>
+                    Questions resolved: <strong className="tabular-nums">{resolved}/{total}</strong>
+                  </span>
+                  {fullyResolved ? (
+                    <Pill tone="teal">Fully resolved</Pill>
+                  ) : needsFollowUp > 0 ? (
+                    <Pill tone="brick">Follow-up required</Pill>
+                  ) : underReview > 0 ? (
+                    <Pill tone="amber">Under review by your freelancer</Pill>
+                  ) : resolved > 0 ? (
+                    <Pill tone="amber">Partially resolved</Pill>
+                  ) : supersededCount > 0 ? (
+                    <Pill tone="neutral">Superseded by a later clarification round</Pill>
+                  ) : (
+                    <Pill tone="amber">Awaiting review</Pill>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </header>
+
+        {submittedNow && (
+          <div className="paper-card overflow-hidden" data-testid="client-submitted" role="status" aria-live="polite">
+            <div className="flex items-start gap-3 border-b border-teal-line bg-teal-soft/60 px-5 py-4 sm:px-6">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-line bg-paper text-teal-deep">
+                <Check className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <div className="eyebrow mb-0.5 !text-teal-deep">Answers sent</div>
+                <p className="text-[14.5px] leading-relaxed text-ink">{SUBMITTED_MESSAGE}</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 px-5 py-3 text-[12.5px] leading-relaxed text-ink-soft sm:px-6">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
+              <span>{LOCKED_NOTICE}</span>
+            </div>
+          </div>
+        )}
 
         {total === 0 && (
           <div className="paper-card px-6 py-8 text-center">
@@ -265,30 +344,43 @@ export function ClientClarificationPage({ token }: Props) {
 
         <ol className="space-y-3">
           {questions.map((q, idx) => {
-            const value = answers[q.question_id] || "";
-            const resolved = q.status === "resolved";
+            const locked = isLocked(q);
+            const resolvedQ = q.status === "resolved";
             const withdrawn = q.status === "withdrawn";
-            const locked = resolved || withdrawn;
-            const isFilled = value.trim().length > 0;
+            const superseded = q.status === "superseded";
+            const readOnly = locked || withdrawn || resolvedQ || superseded;
+            const value = locked ? q.answer_text || "" : answers[q.question_id] || "";
+            const isFilled = !locked && value.trim().length > 0;
+            const justSent = justSubmittedIds.includes(q.question_id);
+            const needsFollowUp = q.status === "needs_further_clarification";
+            const underReview = q.status === "answered" || q.status === "under_review";
             return (
               <li
                 key={q.question_id}
-                className={`paper-card overflow-hidden transition ${isFilled && !locked ? "border-teal-line" : ""} ${locked ? "opacity-90" : ""}`}
+                className={`paper-card overflow-hidden transition ${isFilled ? "border-teal-line" : ""} ${readOnly ? "opacity-95" : ""}`}
                 data-testid={`client-question-${idx + 1}`}
+                data-locked={locked ? "true" : "false"}
               >
                 <div className="px-5 pt-4 sm:px-6">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <span className="flex h-6 w-6 items-center justify-center rounded-full border border-line bg-paper font-mono text-[11px] text-ink-muted">{idx + 1}</span>
                     <Pill tone={PRIORITY_TONE[q.priority] ?? "slate"}>{PRIORITY_LABEL[q.priority] ?? q.priority}</Pill>
-                    {isFilled && !locked && (
+                    {isFilled && (
                       <Pill tone="teal">
                         <Check className="h-3 w-3" aria-hidden="true" /> Answered
                       </Pill>
                     )}
-                    {resolved && <Pill tone="teal">Resolved</Pill>}
+                    {locked && !resolvedQ && !needsFollowUp && !superseded && (
+                      <Pill tone={underReview ? "amber" : "teal"}>
+                        <Lock className="h-3 w-3" aria-hidden="true" /> {justSent ? "Submitted" : underReview ? "Submitted — under review" : "Submitted"}
+                      </Pill>
+                    )}
+                    {resolvedQ && <Pill tone="teal">Resolved</Pill>}
+                    {needsFollowUp && <Pill tone="brick">Follow-up requested</Pill>}
+                    {superseded && <Pill tone="neutral">Superseded by a later round</Pill>}
                     {withdrawn && <Pill tone="neutral">No longer needed</Pill>}
                   </div>
-                  <label htmlFor={`answer-${q.question_id}`} className="block text-[16px] font-medium leading-snug text-ink">
+                  <label htmlFor={readOnly ? undefined : `answer-${q.question_id}`} className="block text-[16px] font-medium leading-snug text-ink">
                     {q.question}
                   </label>
                   {q.why_it_matters && (
@@ -305,26 +397,60 @@ export function ClientClarificationPage({ token }: Props) {
                   )}
                 </div>
                 <div className="px-5 pb-4 pt-3 sm:px-6">
-                  <label htmlFor={`answer-${q.question_id}`} className="sr-only">
-                    Your answer
-                  </label>
-                  <textarea
-                    id={`answer-${q.question_id}`}
-                    value={value}
-                    disabled={locked || submitting}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [q.question_id]: e.target.value }))}
-                    rows={3}
-                    maxLength={4000}
-                    placeholder={locked ? (resolved ? "Resolved — thank you." : "No longer needed.") : "Type your answer here…"}
-                    className="field resize-y bg-paper-raised text-[15px] leading-relaxed"
-                    data-testid={`client-answer-${idx + 1}`}
-                  />
-                  {!locked && (
-                    <div className="mt-1 text-right text-[11px] tabular-nums text-ink-faint">{value.length} / 4000</div>
+                  {locked ? (
+                    <div
+                      className="rounded-lg border border-teal-line/70 bg-teal-soft/30 px-3.5 py-3 text-[15px] leading-relaxed text-ink"
+                      data-testid={`client-submitted-answer-${idx + 1}`}
+                      aria-label="Your submitted answer (locked)"
+                    >
+                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-teal-deep">
+                        <Lock className="h-3 w-3" aria-hidden="true" /> Your submitted answer · locked
+                        {q.answered_at && (
+                          <span className="font-normal normal-case tracking-normal text-ink-muted">
+                            · {new Date(q.answered_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        )}
+                      </div>
+                      <p className="whitespace-pre-wrap break-words">{value}</p>
+                    </div>
+                  ) : withdrawn || resolvedQ || superseded ? (
+                    <>
+                      {value && (
+                        <div className="rounded-lg border border-line bg-paper px-3.5 py-3 text-[14.5px] leading-relaxed text-ink-soft whitespace-pre-wrap break-words" data-testid={`client-submitted-answer-${idx + 1}`}>
+                          {value}
+                        </div>
+                      )}
+                      <p className="mt-1.5 text-[12.5px] text-ink-muted">
+                        {withdrawn ? "No longer needed." : resolvedQ ? "Resolved — thank you." : "Replaced by a later clarification round."}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <label htmlFor={`answer-${q.question_id}`} className="sr-only">
+                        Your answer
+                      </label>
+                      <textarea
+                        id={`answer-${q.question_id}`}
+                        value={value}
+                        disabled={submitting}
+                        onChange={(e) => setAnswers((prev) => ({ ...prev, [q.question_id]: e.target.value }))}
+                        rows={3}
+                        maxLength={4000}
+                        placeholder="Type your answer here…"
+                        className="field resize-y bg-paper-raised text-[15px] leading-relaxed"
+                        data-testid={`client-answer-${idx + 1}`}
+                      />
+                      <div className="mt-1 text-right text-[11px] tabular-nums text-ink-faint">{value.length} / 4000</div>
+                    </>
                   )}
-                  {resolved && q.resolution_summary && (
+                  {resolvedQ && q.resolution_summary && (
                     <p className="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-teal-deep" data-testid={`client-resolution-${idx + 1}`}>
                       <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {q.resolution_summary}
+                    </p>
+                  )}
+                  {needsFollowUp && q.resolution_summary && (
+                    <p className="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-brick" data-testid={`client-followup-${idx + 1}`}>
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {q.resolution_summary}
                     </p>
                   )}
                 </div>
@@ -339,25 +465,44 @@ export function ClientClarificationPage({ token }: Props) {
           </div>
         )}
 
-        {editable.length > 0 && (
+        {editable.length > 0 && !allLocked && (
           <div className="paper-card flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
             <p className="max-w-md text-[12.5px] leading-relaxed text-ink-muted">
-              {filled.length === 0
-                ? "Answer at least one question to send your answers."
-                : `${filled.length} answer${filled.length === 1 ? "" : "s"} ready to send. You can still edit before submitting.`}
+              {submitted > 0
+                ? `${submitted} submitted answer${submitted === 1 ? " is" : "s are"} locked. ${
+                    filled.length === 0
+                      ? `Answer the remaining ${editable.length} question${editable.length === 1 ? "" : "s"} to send them.`
+                      : `${filled.length} new answer${filled.length === 1 ? "" : "s"} ready to send. They can be edited before submitting.`
+                  }`
+                : filled.length === 0
+                  ? "Answer at least one question to send your answers."
+                  : `${filled.length} answer${filled.length === 1 ? "" : "s"} ready to send. You can still edit before submitting.`}
             </p>
-            <button type="button" className="btn-primary btn-lg w-full sm:w-auto" onClick={() => void submit()} disabled={submitting || filled.length === 0} data-testid="client-submit">
+            <button
+              type="button"
+              className="btn-primary btn-lg w-full sm:w-auto"
+              onClick={() => void submit()}
+              disabled={submitting || filled.length === 0}
+              data-testid="client-submit"
+            >
               {submitting ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" aria-hidden="true" />}
-              {submitting ? "Sending…" : "Send answers"}
+              {submitting ? "Sending…" : filled.length > 0 ? `Send ${filled.length} answer${filled.length === 1 ? "" : "s"}` : "Send answers"}
               {!submitting && <ArrowRight className="h-4 w-4" aria-hidden="true" />}
             </button>
           </div>
         )}
 
+        {allLocked && !submittedNow && (
+          <div className="paper-card flex items-start gap-2.5 px-5 py-4 text-[13px] leading-relaxed text-ink-soft sm:px-6" data-testid="client-all-submitted">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-teal" aria-hidden="true" />
+            <span>{LOCKED_NOTICE}</span>
+          </div>
+        )}
+
         <p className="flex items-start gap-2 px-1 text-[11.5px] leading-relaxed text-ink-muted">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" aria-hidden="true" />
-          <span>
-            This link is unique to this project and expires on {new Date(round.expires_at).toLocaleDateString()}. Do not forward it. Your
+          <span data-testid="client-expiry">
+            This link is unique to this project and {expiry ? `${expiry.expired ? "expired" : "expires"} on ${expiry.exact}${!expiry.expired && expiry.validityDays ? ` (${expiry.validityDays}-day link · ${expiry.remaining})` : !expiry.expired ? ` (${expiry.remaining})` : ""}` : "has a limited lifetime"}. Do not forward it. Your
             answers are stored with the project and shared only with the person who sent the link.
           </span>
         </p>
@@ -374,7 +519,7 @@ function ClientShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5">
             <span className="flex h-7 w-7 items-center justify-center rounded-md bg-ink text-paper">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
-                <path d="M6 4h8a5 5 0 0 1 0 10h-4v6H6V4zm4 4v2h4a1 1 0 0 0 0-2h-4z" fill="currentColor" />
+                <path d="M6 4h8a5 5 0 0 1 0 10h-4v6H6V4zm4 4v2h4a4 4 0 0 0 0-2h-4z" fill="currentColor" />
               </svg>
             </span>
             <span className="font-display text-[17px] font-medium tracking-tight text-ink">BriefReady AI</span>

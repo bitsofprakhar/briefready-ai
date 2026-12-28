@@ -339,6 +339,7 @@ export interface ShareTokenInfo {
   revoked_at: string | null;
   revoked_reason: string;
   active: boolean;
+  validity_days?: number;
   use_count: number;
   last_accessed_at: string | null;
 }
@@ -360,6 +361,8 @@ export interface RoundQuestionInfo {
   updated_at: string;
   answer_text: string;
   answered_at: string | null;
+  locked?: boolean;
+  answer_revision?: number;
 }
 
 export interface ClarificationRoundInfo {
@@ -371,9 +374,52 @@ export interface ClarificationRoundInfo {
   closed_at: string | null;
   questions: RoundQuestionInfo[];
   share_tokens: ShareTokenInfo[];
+  progress?: RoundProgress;
+  server_time?: string;
   share_url?: string;
   share_path?: string;
   token?: string;
+}
+
+export interface RoundProgress {
+  answered: number;
+  resolved: number;
+  needs_further_clarification: number;
+  total: number;
+}
+
+export interface ClarificationProgress {
+  responses_received: number;
+  questions_resolved: number;
+  questions_total: number;
+  needs_further_clarification: number;
+  awaiting_responses: number;
+  not_shared: number;
+  unanswered: number;
+  status:
+    | "no_questions"
+    | "awaiting_responses"
+    | "partially_answered"
+    | "revalidation_in_progress"
+    | "all_responses_received"
+    | "further_clarification_required"
+    | "partially_resolved"
+    | "fully_resolved"
+    | string;
+  status_label: string;
+  responses_complete: boolean;
+  fully_resolved: boolean;
+}
+
+export interface BriefReadiness {
+  ready: boolean;
+  blocking_decisions: number;
+  unresolved_questions: number;
+  missing_decisions?: number;
+  contradictions?: number;
+  unclear_requirements?: number;
+  label: string;
+  detail: string;
 }
 
 export interface BriefVersionInfo {
@@ -425,6 +471,9 @@ export interface ProjectState {
   current_brief: BriefVersionInfo | null;
   pending_brief: BriefVersionInfo | null;
   share_tokens: ShareTokenInfo[];
+  clarification?: ClarificationProgress;
+  brief_readiness?: BriefReadiness;
+  server_time?: string;
   owner_key?: string;
 }
 
@@ -447,6 +496,11 @@ export interface ClientRoundQuestion {
   context_quotes: string[];
   answer_text: string;
   resolution_summary: string;
+  locked?: boolean;
+  answered_at?: string | null;
+  resolved?: boolean;
+  needs_follow_up?: boolean;
+  under_review?: boolean;
 }
 
 export interface ClientRoundView {
@@ -455,6 +509,9 @@ export interface ClientRoundView {
   status: string;
   context_message: string;
   expires_at: string;
+  validity_days?: number;
+  server_time?: string;
   questions: ClientRoundQuestion[];
   progress: { answered: number; total: number };
+  resolution?: { resolved: number; needs_follow_up: number; under_review: number; remaining: number };
 }

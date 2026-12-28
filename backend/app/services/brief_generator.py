@@ -34,6 +34,17 @@ from app.schemas.analysis import (
 )
 
 _PRIORITY_LABEL = {"blocker": "Blocker", "high": "High", "medium": "Medium"}
+# Human-readable source labels for the client-facing brief (never internal kind codes).
+_SOURCE_KIND_LABEL = {
+    "text": "Original client request",
+    "original_request": "Original client request",
+    "document_source": "Uploaded document",
+    "pdf": "Uploaded PDF",
+    "docx": "Uploaded Word document",
+    "image": "Uploaded screenshot (text extracted with OCR)",
+    "transcript": "Uploaded transcript",
+    "clarification_answer": "Client clarification",
+}
 _CATEGORY_LABEL = {
     "functional": "Functional",
     "non_functional": "Non-functional",
@@ -269,17 +280,33 @@ def _format_timeline(timeline: TimelineInfo) -> list[str]:
     return lines
 
 
+def _human_source_label(kind: str, label: str) -> str:
+    """Readable source name; never exposes internal kind codes or truncated headings."""
+    label = _clean(label)
+    if kind == "text" and (not label or label.lower() in ("client request", "text")):
+        return "Original client request"
+    if kind == "clarification_answer":
+        return "Client clarification"
+    if kind and kind in _SOURCE_KIND_LABEL and (not label or label == kind):
+        return _SOURCE_KIND_LABEL[kind]
+    return label or _SOURCE_KIND_LABEL.get(kind, "Source")
+
+
 def _provenance_label(item) -> str:
     """Human-readable source/location provenance for multi-source briefs."""
-    label = getattr(item, "source_label", "") or ""
-    if not label:
-        ev = (getattr(item, "evidence", None) or [None])[0]
-        label = getattr(ev, "source_label", "") if ev is not None else ""
-    loc = ""
     ev = (getattr(item, "evidence", None) or [None])[0]
-    if ev is not None:
-        loc = getattr(ev, "location_label", "") or ""
-    if label and loc and loc not in label:
+    label = getattr(item, "source_label", "") or (getattr(ev, "source_label", "") if ev is not None else "")
+    kind = getattr(item, "source_kind", "") or (getattr(ev, "source_kind", "") if ev is not None else "")
+    loc = getattr(ev, "location_label", "") if ev is not None else ""
+    if kind == "clarification_answer":
+        m = re.search(r"(?i)round\s+(\d+)", label or loc or "")
+        return f"Client clarification{(' — Round ' + m.group(1)) if m else ''}"
+    if loc and re.search(r"(?i)^client answer\s*[—-]", loc):
+        # Older answer sources carried a truncated question in the location label.
+        return "Client clarification"
+    label = _human_source_label(kind, label)
+    loc = _clean(loc)
+    if loc and loc.lower() != label.lower() and not re.search(r"(?i)round\s+\d+", loc):
         return f"{label} · {loc}"
     return label or loc
 
@@ -501,10 +528,37 @@ def generate_brief(
         add("## Sources")
         add("")
         for src in sources:
-            label = _clean(getattr(src, "label", "") or getattr(src, "kind", "source"))
             kind = getattr(src, "kind", "")
-            add(f"### {label} ({kind})")
-            add("")
+            label = _clean(getattr(src, "label", "") or "")
+            meta = getattr(src, "meta", {}) or {}
+            if kind == "clarification_answer":
+                round_no = meta.get("round_number")
+                heading = f"Client clarification{f' — Round {round_no}' if round_no else ''}"
+                add(f"### {heading}")
+                add("")
+                question = _clean(str(meta.get("question", "") or ""))
+                if question:
+                    # The full question is shown; long headings wrap instead of truncating.
+                    add(f"**Question:** {question}")
+                    add("")
+                body = (getattr(src, "original_text", "") or "").strip()
+                for line in body.splitlines() or [""]:
+                    add(f"> {line}" if line.strip() else ">")
+                add("")
+                status = meta.get("historical_resolution_status", "")
+                if status == "needs_further_clarification":
+                    summary = _clean(str(meta.get("historical_resolution_summary", "") or ""))
+                    add("_Status: Follow-up required — this answer did not fully resolve the question._" + (f" {summary}" if summary else ""))
+                    add("")
+                continue
+            if kind == "text":
+                original_label = "Original client request" if label.lower() in ("client request", "original client request", "text") else label
+                add(f"### {original_label}")
+                add("")
+            else:
+                kind_label = _SOURCE_KIND_LABEL.get(kind, "Uploaded document")
+                add(f"### {kind_label}: {label}" if label else f"### {kind_label}")
+                add("")
             body = (getattr(src, "original_text", "") or "").strip()
             if len(body) > 8000:
                 body = body[:8000].rstrip() + "\n…[truncated — see the analysis workspace for the full text]"

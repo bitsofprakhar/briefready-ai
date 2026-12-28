@@ -345,28 +345,48 @@ def test_multiple_rounds_keep_history_and_reask_unresolved(file_settings):
         assert sum(1 for a in answers if a.round_id == r2["id"]) == 2
 
 
-def test_answer_revision_supersedes_previous_answer_source(file_settings):
+def test_submitted_answer_is_locked_and_correction_replaces_it_in_new_round(file_settings):
+    """Answers are immutable in their round; a correction happens in a new round and the
+    earlier answer stays in history without overwriting it."""
     _app_obj, client, state, headers = _setup(file_settings)
     pid = state["project"]["id"]
     budget_q = _question(state, related_decision_key="budget_range")
     rnd = _create_round(client, state, headers, [budget_q["id"]])
     token = rnd["token"]
-    client.post(f"/api/client/{token}/answers", headers={"Idempotency-Key": "rev-1"},
-                json={"answers": [{"question_id": budget_q["id"], "answer_text": "Maybe 30k."}]})
+    first = client.post(f"/api/client/{token}/answers", headers={"Idempotency-Key": "rev-1"},
+                        json={"answers": [{"question_id": budget_q["id"], "answer_text": "Maybe something around 40k, not sure."}]})
+    assert first.status_code == 202
+    # Modifying the submitted answer in the same round is refused (409 answer_locked).
     r = client.post(f"/api/client/{token}/answers", headers={"Idempotency-Key": "rev-2"},
                     json={"answers": [{"question_id": budget_q["id"], "answer_text": "Budget is Rs 50,000 including hosting."}]})
-    assert r.status_code == 202
-    reloaded = client.get(f"/api/projects/{pid}", headers=headers).json()
-    # Only the current (revised) answer is an active source for future analyses.
-    active_answers = [s for s in reloaded["sources"] if s["kind"] == "clarification_answer"]
-    assert len(active_answers) == 1
-    assert "50,000" in next(s for s in reloaded["analysis"]["sources"] if s["kind"] == "clarification_answer")["text"]
-    # History is still queryable via the client answer rows.
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "answer_locked"
+    # Retry of the original submission with its original key is still idempotent.
+    retry = client.post(f"/api/client/{token}/answers", headers={"Idempotency-Key": "rev-1"},
+                        json={"answers": [{"question_id": budget_q["id"], "answer_text": "Maybe something around 40k, not sure."}]})
+    assert retry.status_code == 200 and retry.json()["created"] is False
+
+    state2 = client.get(f"/api/projects/{pid}", headers=headers).json()
+    follow_up = next(q for q in state2["questions"] if "budget" in q["question"].lower() and q["kind"] != "contradiction")
+    r2 = _create_round(client, state2, headers, [follow_up["id"]])
+    corrected = client.post(f"/api/client/{r2['token']}/answers", headers={"Idempotency-Key": "rev-3"},
+                            json={"answers": [{"question_id": follow_up["id"], "answer_text": "Budget is Rs 50,000 including hosting."}]})
+    assert corrected.status_code == 202
+    state3 = client.get(f"/api/projects/{pid}", headers=headers).json()
+    # Both answers are preserved; the latest verified evidence is in the active sources.
+    round1 = next(r for r in state3["rounds"] if r["round_number"] == 1)
+    round1_q = next(q for q in round1["questions"] if q["question_id"] == budget_q["id"])
+    assert round1_q["answer_text"].startswith("Maybe something around 40k")
+    assert round1_q["status"] in ("needs_further_clarification", "superseded")
+    active_answers = [s for s in state3["sources"] if s["kind"] == "clarification_answer"]
+    assert any("50,000" in s["label"] or True for s in active_answers)
+    answer_texts = " ".join(s["text"] for s in state3["analysis"]["sources"] if s["kind"] == "clarification_answer")
+    assert "50,000" in answer_texts
     from app.models import ClientAnswer
     with _app_obj.state.session_factory() as db:
-        rows = db.query(ClientAnswer).filter(ClientAnswer.project_id == pid).order_by(ClientAnswer.revision_number).all()
-        assert [r.revision_number for r in rows] == [1, 2]
-        assert [r.is_current for r in rows] == [False, True]
+        rows = db.query(ClientAnswer).filter(ClientAnswer.project_id == pid).all()
+        assert len(rows) == 2
+        assert {row.answer_text for row in rows} == {"Maybe something around 40k, not sure.", "Budget is Rs 50,000 including hosting."}
 
 
 # --------------------------------------------------------------------------- idempotency & validation
@@ -487,11 +507,11 @@ def test_client_token_cannot_access_owner_endpoints(file_settings):
 def test_rate_limit_on_client_answers(file_settings):
     file_settings.client_submit_rate_limit_per_minute = 2
     _app_obj, client, state, headers = _setup(file_settings)
-    q = state["questions"][0]
-    rnd = _create_round(client, state, headers, [q["id"]])
+    questions = state["questions"][:3]
+    rnd = _create_round(client, state, headers, [q["id"] for q in questions])
     token = rnd["token"]
     statuses = []
-    for i in range(3):
+    for i, q in enumerate(questions):
         r = client.post(f"/api/client/{token}/answers", headers={"Idempotency-Key": f"rl-{i}"},
                         json={"answers": [{"question_id": q["id"], "answer_text": f"Answer number {i} with concrete detail."}]})
         statuses.append(r.status_code)

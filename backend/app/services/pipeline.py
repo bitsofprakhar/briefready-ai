@@ -224,6 +224,59 @@ async def run_analysis(
     return response
 
 
+_DECISION_INTENTS_SUPPRESSIBLE = {
+    "backend_database", "app_store_accounts", "budget", "timeline", "accounts_login",
+    "payments", "content_provision", "pages_structure", "domain_hosting",
+    "notifications", "booking", "admin_maintenance", "seo", "design_direction",
+}
+
+
+def _filter_resolved_questions(
+    questions: list[ClarificationQuestion],
+    missing: list,
+    resolved_question_identities: dict | None,
+) -> list[ClarificationQuestion]:
+    """Keep genuinely resolved questions/decisions out of later analyses.
+
+    A question is suppressed only when it is the same resolved question (same key/text) or a
+    decision-linked question whose decision the client already resolved. Distinct questions
+    that merely share keywords are preserved.
+    """
+    if not resolved_question_identities:
+        return questions
+    from app.services.question_engine import _decision_intent
+    from app.utils.text import normalize_ws
+
+    resolved_texts = set(resolved_question_identities.get("texts", set()))
+    resolved_decisions = set(resolved_question_identities.get("decisions", set()))
+    resolved_intents = set(resolved_question_identities.get("intents", set()))
+    missing_by_id = {m.id: m for m in missing}
+    kept: list[ClarificationQuestion] = []
+    for q in questions:
+        qtext = normalize_ws(q.question).lower()
+        if qtext in resolved_texts:
+            continue
+        if q.related_decision_id and q.related_decision_id in missing_by_id:
+            md = missing_by_id[q.related_decision_id]
+            if md.key in resolved_decisions:
+                # Still reported as missing by the new analysis: the earlier resolution was
+                # not sufficient evidence for this round -> keep the follow-up (handled in the
+                # round status as "resolved" only when genuinely resolved).
+                continue
+        q_intent = ""
+        if q.related_decision_id and q.related_decision_id in missing_by_id:
+            md = missing_by_id[q.related_decision_id]
+            q_intent = _decision_intent(q.question, md.key, md.title)
+        elif q.kind in ("unclear_requirement", "open_question"):
+            q_intent = _decision_intent(q.question, "", "")
+        if q_intent and q_intent in resolved_intents and q_intent in _DECISION_INTENTS_SUPPRESSIBLE:
+            continue
+        kept.append(q)
+    for i, q in enumerate(kept, 1):
+        q.id = f"Q-{i}"
+    return kept
+
+
 # --------------------------------------------------------------------------- multi-source pipeline (Round 3)
 
 def _source_summary(src: ProcessedSource) -> SourceSummary:
@@ -261,6 +314,7 @@ async def run_analysis_sources(
     analysis_version: int = 0,
     clarification_context: str = "",
     resolved_statements: list[str] | None = None,
+    resolved_question_identities: dict | None = None,
 ) -> AnalysisResponse:
     """Run the full pipeline over one or more already-processed sources.
 
@@ -336,6 +390,7 @@ async def run_analysis_sources(
     questions: list[ClarificationQuestion] = question_engine.generate_questions(
         None, validated, missing, extraction.open_questions
     )
+    questions = _filter_resolved_questions(questions, missing, resolved_question_identities)
     for q in questions:
         if q.related_decision_id:
             md = next((m for m in missing if m.id == q.related_decision_id), None)

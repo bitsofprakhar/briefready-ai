@@ -152,35 +152,185 @@ def _grouped_question(category: str, terms: list[str]) -> str:
     return f"What specifically should {listed} refer to for this project — which features, pages or outcomes do you have in mind?"
 
 
-def _dedupe(questions: list[ClarificationQuestion], threshold: float = 0.6) -> list[ClarificationQuestion]:
-    """Keep the highest-priority question when two are near-duplicates; merge links.
+# Decision intents: two questions worded very differently still ask for the same decision when
+# both match the same intent. Patterns are deliberately specific (required terms per intent) so
+# questions that merely share a keyword are NOT merged.
+_INTENT_PATTERNS: dict[str, list[re.Pattern[str]]] = {
+    "backend_database": [
+        re.compile(r"(?i)\bbackend\b"),
+        re.compile(r"(?i)\bdatabase\b"),
+        re.compile(r"(?i)\bdata\s+storage\b"),
+        re.compile(r"(?i)\bapi\b"),
+        re.compile(r"(?i)\b(?:need|require|have|build|host|develop|set\s*up)\b[^.?!]{0,40}\bserver\b"),
+        re.compile(r"(?i)\bserver\b[^.?!]{0,30}\b(?:backend|database|host|data)\b"),
+    ],
+    "app_store_accounts": [
+        re.compile(r"(?i)\bdeveloper\s+accounts?\b"),
+        re.compile(r"(?i)\b(?:google\s+play|play\s+store)\b[^.?!]{0,30}\b(?:apple|ios|app\s+store)\b"),
+        re.compile(r"(?i)\b(?:apple|ios|app\s+store)\b[^.?!]{0,30}\b(?:google\s+play|play\s+store)\b"),
+        re.compile(r"(?i)\bstore\s+listing\b"),
+        re.compile(r"(?i)\b(?:app\s+store|play\s+store|store)\s+submission\b"),
+        re.compile(r"(?i)\b(?:submit|publish|publishing)\b[^.?!]{0,40}\b(?:play\s+store|app\s+store|store)\b"),
+    ],
+    "budget": [
+        re.compile(r"(?i)\bbudget\b"),
+        re.compile(r"(?i)\b(?:how\s+much|price|cost|quote|spend|invest|afford)\b"),
+    ],
+    "timeline": [
+        re.compile(r"(?i)\b(?:deadline|timeline|launch\s+date|delivery\s+date|go\s+live)\b"),
+        re.compile(r"(?i)\b(?:when|by\s+which\s+date|what\s+date|how\s+soon)\b[^.?!]{0,35}\b(?:launch|deliver|live|ready|complete|finish)\b"),
+        re.compile(r"(?i)\b(?:launch|deliver|go\s+live|complete|finish)\b[^.?!]{0,25}\b(?:by\s+which|what\s+date|when)\b"),
+    ],
+    "accounts_login": [
+        re.compile(r"(?i)\b(?:user|users|customer|customers)\s+accounts?\b"),
+        re.compile(r"(?i)\b(?:sign\s*in|sign\s*up|log\s*in|login|registration|phone\s+otp|guest\s+checkout)\b"),
+    ],
+    "payments": [
+        re.compile(r"(?i)\b(?:online\s+payments?|payment\s+gateway|payment\s+methods?|accept(?:ing)?\s+payments?|pay\s+(?:online|through|inside|via))\b"),
+        re.compile(r"(?i)\b(?:razorpay|stripe|paypal|upi|in-app\s+(?:purchase|billing)|play\s*/?\s*app\s+store\s+billing)\b"),
+    ],
+    "design_direction": [
+        re.compile(r"(?i)\b(?:modern|premium|professional|clean|sleek|minimal(?:ist)?|attractive|visual\s+(?:style|direction)|look\s+and\s+feel|brand\s+(?:style|look))\b"),
+        re.compile(r"(?i)\b(?:reference\s+(?:websites?|sites?|brands?)|design\s+(?:direction|style|references?))\b"),
+    ],
+    "content_provision": [
+        re.compile(r"(?i)\b(?:provide|supply|write|copywriting)\b[^.?!]{0,35}\b(?:text|content|copy|photos?|images?|logo)\b"),
+        re.compile(r"(?i)\b(?:text|content|photos?|images?|logo)\b[^.?!]{0,25}\b(?:provide|supply|included|part\s+of\s+the\s+project)\b"),
+    ],
+    "pages_structure": [
+        re.compile(r"(?i)\bwhich\s+pages\b|\bpages\s+(?:should|and\s+site\s+structure|to\s+include)\b"),
+    ],
+    "domain_hosting": [
+        re.compile(r"(?i)\bdomain\b[^.?!]{0,30}\bhosting\b|\bhosting\b[^.?!]{0,30}\bdomain\b"),
+        re.compile(r"(?i)\b(?:own|buy|purchase|set\s*up)\b[^.?!]{0,25}\b(?:domain|hosting)\b"),
+    ],
+    "notifications": [
+        re.compile(r"(?i)\b(?:push\s+notifications?|notifications?|sms\s+alerts?|email\s+alerts?)\b"),
+    ],
+    "booking": [
+        re.compile(r"(?i)\b(?:bookings?|appointments?|reservations?|time\s+slots?)\b"),
+    ],
+    "admin_maintenance": [
+        re.compile(r"(?i)\b(?:admin\s+panel|dashboard\s+to\s+manage|who\s+will\s+manage|who\s+will\s+maintain|maintenance|after\s+launch|os\s+updates|support\s+plan)\b"),
+    ],
+    "seo": [
+        re.compile(r"(?i)\b(?:seo|search\s+(?:visibility|terms)|google\s+search|rank\s+for)\b"),
+    ],
+}
 
-    Two questions are treated as duplicates when their normalized text is identical, their content
-    tokens overlap heavily, or their topic tokens (with question scaffolding removed) overlap heavily —
-    e.g. "What does 'modern' mean...?" and "What should feel 'premium'...?" both ask for a design
-    reference and are merged into one.
+# Curated, plain-language wording used when two overlapping questions are consolidated into one.
+_INTENT_CANONICAL_QUESTION: dict[str, str] = {
+    "backend_database": (
+        "Do you already have a backend and database, or should their development and setup be included in the project?"
+    ),
+}
+
+
+def _decision_intent(question: str, decision_key: str = "", decision_title: str = "") -> str:
+    """Canonical decision a question is asking about (empty when no known intent matches)."""
+    key = (decision_key or "").strip().lower()
+    if key in ("backend_data", "backend", "database", "api"):
+        return "backend_database"
+    if key in ("app_store", "app_store_accounts", "store_publishing"):
+        return "app_store_accounts"
+    if key in ("budget_range", "budget"):
+        return "budget"
+    if key in ("timeline_deadline", "timeline"):
+        return "timeline"
+    if key in ("authentication", "accounts_login", "customer_accounts", "user_accounts"):
+        return "accounts_login"
+    if key in ("payment", "in_app_payments", "billing"):
+        return "payments"
+    if key in ("content_provision",):
+        return "content_provision"
+    if key in ("pages_structure",):
+        return "pages_structure"
+    if key in ("domain_hosting",):
+        return "domain_hosting"
+    if key in ("notifications",):
+        return "notifications"
+    if key in ("booking",):
+        return "booking"
+    if key in ("maintenance", "maintenance_plan", "admin_backoffice", "admin_orders"):
+        return "admin_maintenance"
+    if key in ("seo",):
+        return "seo"
+    text = f"{question or ''} {decision_title or ''}"
+    # app_store_accounts before payments/accounts: "Play/App Store billing account" is payments.
+    if any(p.search(text) for p in _INTENT_PATTERNS["app_store_accounts"]):
+        return "app_store_accounts"
+    for intent in (
+        "backend_database", "budget", "timeline", "accounts_login", "payments",
+        "design_direction", "content_provision", "pages_structure", "domain_hosting",
+        "notifications", "booking", "admin_maintenance", "seo",
+    ):
+        if any(p.search(text) for p in _INTENT_PATTERNS[intent]):
+            return intent
+    return ""
+
+
+def _merge_question(k: ClarificationQuestion, q: ClarificationQuestion) -> None:
+    """Fold q into k, keeping k's priority/wording and preserving all distinct links and evidence."""
+    if not k.related_decision_id and q.related_decision_id:
+        k.related_decision_id = q.related_decision_id
+    for rid in q.related_requirement_ids:
+        if rid not in k.related_requirement_ids:
+            k.related_requirement_ids.append(rid)
+    for sq in q.source_quotes:
+        if sq not in k.source_quotes:
+            k.source_quotes.append(sq)
+    # Preserve a distinct explanation only when it adds something the primary does not say.
+    if q.why_it_matters and q.why_it_matters.strip().lower() not in k.why_it_matters.lower() and len(k.why_it_matters) < 600:
+        k.why_it_matters = f"{k.why_it_matters.rstrip()} {q.why_it_matters.strip()}".strip()
+
+
+def _dedupe(
+    questions: list[ClarificationQuestion],
+    threshold: float = 0.6,
+    decision_key_by_id: dict[str, str] | None = None,
+    decision_title_by_id: dict[str, str] | None = None,
+) -> list[ClarificationQuestion]:
+    """Keep the highest-priority question when two ask the same thing; merge links and evidence.
+
+    Two questions are treated as duplicates when:
+    - they carry the same related decision identifier (or map to the same decision intent), e.g.
+      "Do you need a backend?" and "Who will develop the backend and database?" consolidate into
+      one backend/database question; or
+    - their normalized text is identical or their topic tokens overlap heavily.
+    A contradiction question is never merged into a non-contradiction question, and two questions
+    that only share incidental keywords (different intents) stay separate.
     """
+    decision_key_by_id = decision_key_by_id or {}
+    decision_title_by_id = decision_title_by_id or {}
     ordered = sorted(questions, key=lambda q: (_ORDER[q.priority], 0 if q.kind == "contradiction" else 1))
     kept: list[ClarificationQuestion] = []
+    kept_intents: list[str] = []
     for q in ordered:
         nq = _norm_question(q.question)
+        q_intent = _decision_intent(
+            q.question,
+            decision_key_by_id.get(q.related_decision_id, ""),
+            decision_title_by_id.get(q.related_decision_id, ""),
+        )
         merged = False
-        for k in kept:
+        for idx, k in enumerate(kept):
             same_text = nq == _norm_question(k.question)
-            if same_text or _similarity(q.question, k.question) >= threshold or _topic_similarity(q.question, k.question) >= 0.6:
-                # Do not merge a contradiction question into a non-contradiction question
-                if q.kind == "contradiction" and k.kind != "contradiction":
-                    continue
-                for rid in q.related_requirement_ids:
-                    if rid not in k.related_requirement_ids:
-                        k.related_requirement_ids.append(rid)
-                for sq in q.source_quotes:
-                    if sq not in k.source_quotes:
-                        k.source_quotes.append(sq)
-                merged = True
-                break
+            same_decision = bool(q.related_decision_id) and q.related_decision_id == k.related_decision_id
+            same_intent = bool(q_intent) and q_intent == kept_intents[idx]
+            similar_text = _similarity(q.question, k.question) >= threshold or _topic_similarity(q.question, k.question) >= 0.6
+            if not (same_text or same_decision or same_intent or similar_text):
+                continue
+            # Do not merge a contradiction question into a non-contradiction question.
+            if q.kind == "contradiction" and k.kind != "contradiction":
+                continue
+            _merge_question(k, q)
+            if same_intent and q_intent in _INTENT_CANONICAL_QUESTION:
+                k.question = _INTENT_CANONICAL_QUESTION[q_intent]
+            merged = True
+            break
         if not merged:
             kept.append(q)
+            kept_intents.append(q_intent)
     return kept
 
 
@@ -406,7 +556,13 @@ def generate_questions(
         )
 
     # ------------------------------------------------------------------ Dedupe + rank + id
-    questions = _dedupe(questions)
+    decision_key_by_id = {m.id: m.key for m in missing_decisions}
+    decision_title_by_id = {m.id: m.title for m in missing_decisions}
+    questions = _dedupe(
+        questions,
+        decision_key_by_id=decision_key_by_id,
+        decision_title_by_id=decision_title_by_id,
+    )
     # Stable sort by priority; within a priority: contradiction > missing > unclear > open
     kind_order = {"contradiction": 0, "missing_decision": 1, "unclear_requirement": 2, "open_question": 3}
     questions.sort(key=lambda q: (_ORDER[q.priority], kind_order[q.kind]))

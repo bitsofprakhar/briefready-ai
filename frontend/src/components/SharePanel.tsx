@@ -19,6 +19,7 @@ import type { ClarificationRoundInfo, ProjectQuestion, ShareTokenInfo } from "..
 import { closeRound, createRound, revokeShareToken, rotateShareToken } from "../services/api";
 import { useCopy } from "../hooks/useCopy";
 import { PRIORITY_LABEL } from "../utils/format";
+import { expiryLabel } from "../utils/expiry";
 import { Notice, Pill, Spinner, type Tone } from "./ui";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -32,6 +33,7 @@ const STATUS_LABEL: Record<string, string> = {
   open: "Open",
   closed: "Closed",
   cancelled: "Cancelled",
+  superseded: "Superseded by a later round",
 };
 
 const STATUS_TONE: Record<string, Tone> = {
@@ -45,6 +47,7 @@ const STATUS_TONE: Record<string, Tone> = {
   open: "teal",
   closed: "neutral",
   cancelled: "neutral",
+  superseded: "neutral",
 };
 
 const PRIORITY_TONE: Record<string, Tone> = { blocker: "brick", high: "amber", medium: "slate" };
@@ -94,9 +97,15 @@ const AWAITING_STAGE: StageInfo = {
 };
 
 /** Derives a single, plain-language collaboration status from existing project state only. */
+function answeredCount(round: ClarificationRoundInfo): number {
+  return round.questions.filter(
+    (q) => q.answer_text || ["answered", "under_review", "resolved", "needs_further_clarification", "superseded"].includes(q.status),
+  ).length;
+}
+
 function stageForRound(round: ClarificationRoundInfo, flags: LiveFlags): StageInfo {
   const total = round.questions.length;
-  const answered = round.questions.filter((q) => q.answer_text || ["answered", "under_review", "resolved"].includes(q.status)).length;
+  const answered = answeredCount(round);
   const resolved = round.questions.filter((q) => q.status === "resolved").length;
   const needsFollowUp = round.questions.filter((q) => q.status === "needs_further_clarification").length;
   const revalidated = flags.analysisVersion > 1 && !flags.revalidating;
@@ -105,7 +114,7 @@ function stageForRound(round: ClarificationRoundInfo, flags: LiveFlags): StageIn
     return {
       key: "revalidating",
       label: "Requirement revalidation running",
-      detail: "Client answers are being checked against the original request and added as new evidence. This page updates automatically.",
+      detail: `Responses received: ${answered}/${total}. Client answers are being checked against the original request and added as new evidence. This page updates automatically.`,
       tone: "amber",
       stepIndex: 2,
     };
@@ -146,29 +155,39 @@ function stageForRound(round: ClarificationRoundInfo, flags: LiveFlags): StageIn
   if (answered < total) {
     return {
       key: "partial",
-      label: "Some questions answered",
-      detail: `${answered} of ${total} questions answered — the remaining answers will appear here automatically.${
+      label: "Partially answered",
+      detail: `Responses received: ${answered}/${total} · Questions resolved: ${resolved}/${total}. The remaining answers will appear here automatically.${
         revalidated ? " Answers received so far have been added as evidence and revalidated." : ""
       }`,
       tone: "amber",
       stepIndex: 1,
     };
   }
+  const superseded = round.questions.filter((q) => q.status === "superseded").length;
+  if (total > 0 && superseded === total) {
+    return {
+      key: "closed",
+      label: "Superseded by a later clarification round",
+      detail: "A later round provides the current answers for these questions. Earlier answers stay in history and are never overwritten.",
+      tone: "neutral",
+      stepIndex: -1,
+    };
+  }
   if (needsFollowUp > 0) {
     return {
       key: "received",
-      label: "Client answers received — follow-up needed",
-      detail: `${needsFollowUp} answer${needsFollowUp === 1 ? "" : "s"} need further clarification. Select those questions for a new round.`,
+      label: "All responses received — further clarification required",
+      detail: `Responses received: ${answered}/${total} · Questions resolved: ${resolved}/${total}. ${needsFollowUp} answer${needsFollowUp === 1 ? "" : "s"} need further clarification. Select those questions for a new round.`,
       tone: "brick",
       stepIndex: revalidated ? 2 : 1,
     };
   }
   return {
     key: "received",
-    label: "Client answers received",
-    detail: revalidated
-      ? "All answers were added as new evidence and requirements were revalidated."
-      : "All answers received — requirements are being revalidated automatically.",
+    label: "All responses received — awaiting resolution",
+    detail: `Responses received: ${answered}/${total} · Questions resolved: ${resolved}/${total}.${
+      revalidated ? " Answers were added as new evidence and requirements were revalidated." : " Requirements are being revalidated automatically."
+    }`,
     tone: "amber",
     stepIndex: revalidated ? 2 : 1,
   };
@@ -207,14 +226,6 @@ interface Props {
   onClearSelection: () => void;
 }
 
-function expiryLabel(iso: string): string {
-  const d = new Date(iso);
-  const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
-  const when = d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  if (days <= 0) return `expires ${when}`;
-  return `expires ${when} (${days} day${days === 1 ? "" : "s"})`;
-}
-
 export function SharePanel({
   projectId,
   projectTitle = "",
@@ -236,6 +247,8 @@ export function SharePanel({
   const [createdLink, setCreatedLink] = useState<string | null>(null);
   const [createdRoundId, setCreatedRoundId] = useState<string | null>(null);
   const [createdExpiresAt, setCreatedExpiresAt] = useState<string | null>(null);
+  const [createdTokenCreatedAt, setCreatedTokenCreatedAt] = useState<string | null>(null);
+  const [createdValidityDays, setCreatedValidityDays] = useState<number | null>(null);
   const [createdDays, setCreatedDays] = useState(7);
   const [createdMessage, setCreatedMessage] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
@@ -285,6 +298,8 @@ export function SharePanel({
       setCreatedLink(round.share_url || "");
       setCreatedRoundId(round.id);
       setCreatedExpiresAt(round.share_tokens?.[0]?.expires_at ?? null);
+      setCreatedTokenCreatedAt(round.share_tokens?.[0]?.created_at ?? null);
+      setCreatedValidityDays(round.share_tokens?.[0]?.validity_days ?? expiresDays);
       setCreatedDays(expiresDays);
       setCreatedMessage(message);
       setCopiedLink(false);
@@ -330,6 +345,8 @@ export function SharePanel({
       const rotated = await rotateShareToken(projectId, tokenId);
       setCreatedLink(rotated.share_url);
       setCreatedExpiresAt(rotated.expires_at ?? null);
+      setCreatedTokenCreatedAt(rotated.created_at ?? null);
+      setCreatedValidityDays(rotated.validity_days ?? null);
       setCopiedLink(false);
       await onChanged();
     } catch (err) {
@@ -363,7 +380,9 @@ export function SharePanel({
     : "";
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareBody)}`;
   const emailHref = `mailto:?subject=${encodeURIComponent(`Clarification questions for ${projectTitle || "your project"}`)}&body=${encodeURIComponent(shareBody)}`;
-  const createdExpiryText = createdExpiresAt ? `Link ${expiryLabel(createdExpiresAt)}` : `Link expires in ${createdDays} day${createdDays === 1 ? "" : "s"}`;
+  const createdExpiryText = createdExpiresAt
+    ? `Link ${expiryLabel(createdExpiresAt, { createdAt: createdTokenCreatedAt, validityDays: createdValidityDays })}`
+    : `Link expires in ${createdDays} day${createdDays === 1 ? "" : "s"}`;
 
   return (
     <div className="border-b border-line bg-paper-sunk/40 px-5 py-5 sm:px-6 sm:py-6" data-testid="share-panel">
@@ -595,7 +614,8 @@ export function SharePanel({
                   </span>
                   {createdTotal > 0 && (
                     <span className="inline-flex items-center gap-1.5" data-testid="created-link-progress">
-                      <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" /> {createdAnswered}/{createdTotal} answered
+                      <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" /> Responses {createdAnswered}/{createdTotal} · Resolved{" "}
+                      {createdRound?.questions.filter((q) => q.status === "resolved").length ?? 0}/{createdTotal}
                     </span>
                   )}
                 </div>
@@ -639,6 +659,22 @@ export function SharePanel({
                   <span className="text-[12px] font-medium text-ink-muted">Round {latestRound.round_number}</span>
                 </div>
 
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]" data-testid="collaboration-progress">
+                  <span className="rounded-md border border-line bg-paper px-2 py-0.5 text-ink-soft">
+                    Responses received: <strong className="tabular-nums text-ink">{answeredCount(latestRound)}/{latestRound.questions.length}</strong>
+                  </span>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 ${
+                      latestRound.questions.length > 0 && latestRound.questions.every((q) => q.status === "resolved")
+                        ? "border-teal-line bg-teal-soft text-teal-deep"
+                        : "border-line bg-paper text-ink-soft"
+                    }`}
+                  >
+                    Questions resolved: <strong className="tabular-nums">{latestRound.questions.filter((q) => q.status === "resolved").length}/{latestRound.questions.length}</strong>
+                  </span>
+                  <span className="text-ink-muted">{liveStage.label}</span>
+                </div>
+
                 <div className="mt-3">
                   <ol className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Clarification progress">
                     {LIVE_STEPS.map((step, i) => {
@@ -678,18 +714,20 @@ export function SharePanel({
                 {rounds.map((round) => {
                   const activeToken = activeTokenByRound.get(round.id);
                   const shareLink = createdRoundId === round.id ? createdLink : "";
-                  const answered = round.questions.filter((q) => q.answer_text).length;
+                  const answered = answeredCount(round);
                   const resolved = round.questions.filter((q) => q.status === "resolved").length;
                   const needsFollowUp = round.questions.filter((q) => q.status === "needs_further_clarification").length;
                   const pct = round.questions.length ? Math.round((answered / round.questions.length) * 100) : 0;
+                  const resolvedPct = round.questions.length ? Math.round((resolved / round.questions.length) * 100) : 0;
+                  const fullyResolved = round.questions.length > 0 && resolved === round.questions.length;
                   return (
                     <div key={round.id} className="rounded-xl border border-line bg-paper px-4 py-3" data-testid={`round-${round.round_number}`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[13.5px] font-semibold text-ink">Round {round.round_number}</span>
                           <Pill tone={STATUS_TONE[round.status] ?? "neutral"}>{STATUS_LABEL[round.status] ?? round.status}</Pill>
-                          <span className="text-[11.5px] text-ink-muted">
-                            {answered}/{round.questions.length} answered · {resolved} resolved
+                          <span className="text-[11.5px] text-ink-muted" data-testid={`round-progress-${round.round_number}`}>
+                            Responses received: {answered}/{round.questions.length} · Questions resolved: {resolved}/{round.questions.length}
                             {needsFollowUp > 0 ? ` · ${needsFollowUp} need follow-up` : ""}
                           </span>
                         </div>
@@ -702,16 +740,21 @@ export function SharePanel({
                         </div>
                       </div>
 
-                      <div className="mt-2 flex items-center gap-3">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper-sunk" aria-hidden="true">
-                          <div className="h-full rounded-full bg-teal transition-all" style={{ width: `${pct}%` }} />
+                      <div className="mt-2 flex items-center gap-3" data-testid={`round-bars-${round.round_number}`}>
+                        <div className="flex flex-1 flex-col gap-1">
+                          <div className="h-1.5 overflow-hidden rounded-full bg-paper-sunk" aria-label={`Responses received ${answered} of ${round.questions.length}`}>
+                            <div className={`h-full rounded-full transition-all ${fullyResolved ? "bg-teal" : "bg-slateblue"}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-paper-sunk" aria-label={`Questions resolved ${resolved} of ${round.questions.length}`}>
+                            <div className={`h-full rounded-full transition-all ${fullyResolved ? "bg-teal" : "bg-teal/60"}`} style={{ width: `${resolvedPct}%` }} />
+                          </div>
                         </div>
-                        <span className="text-[11px] tabular-nums text-ink-muted">{pct}%</span>
+                        <span className="text-[11px] tabular-nums text-ink-muted">{resolvedPct}% resolved</span>
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
                         <span>Created {new Date(round.created_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
-                        {activeToken && <span>· Link {expiryLabel(activeToken.expires_at)}</span>}
+                        {activeToken && <span data-testid={`round-expiry-${round.round_number}`}>· Link {expiryLabel(activeToken.expires_at, { createdAt: activeToken.created_at, validityDays: activeToken.validity_days })}</span>}
                         {!activeToken && round.status === "open" && <span>· No active link</span>}
                       </div>
 

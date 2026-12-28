@@ -351,8 +351,8 @@ describe("Client Clarification Workspace", () => {
     render(<App />);
     const status = await screen.findByTestId("collaboration-status");
     expect(status).toHaveAttribute("data-stage", "partial");
-    expect(screen.getByTestId("collaboration-status-label")).toHaveTextContent("Some questions answered");
-    expect(screen.getByTestId("collaboration-status-detail")).toHaveTextContent(/1 of 2 questions answered/);
+    expect(screen.getByTestId("collaboration-status-label")).toHaveTextContent("Partially answered");
+    expect(screen.getByTestId("collaboration-status-detail")).toHaveTextContent(/Responses received: 1\/2 · Questions resolved: 0\/2/);
     expect(within(status).getByText("Answers received")).toHaveAttribute("aria-current", "step");
     expect(screen.getByTestId("round-answer-q1")).toHaveTextContent("Only submit orders and pay outside the website.");
   });

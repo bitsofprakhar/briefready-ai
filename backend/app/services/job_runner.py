@@ -140,6 +140,7 @@ class AnalysisJobRunner:
                 db.commit()
                 return
             resolved_statements = project_service.resolved_statements_for_project(db, project_id)
+            resolved_identities = project_service.resolved_question_identities(db, project_id)
             db.commit()
 
         if not processed_sources:
@@ -172,6 +173,7 @@ class AnalysisJobRunner:
                 request_id=request_id,
                 analysis_version=version_number,
                 resolved_statements=resolved_statements,
+                resolved_question_identities=resolved_identities,
             )
         except AppError as exc:
             with self.session_factory() as db:

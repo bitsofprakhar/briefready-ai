@@ -75,6 +75,7 @@ const STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" | "neutra
   resolved: "teal",
   needs_further_clarification: "brick",
   withdrawn: "neutral",
+  superseded: "neutral",
 };
 const STATUS_LABEL: Record<string, string> = {
   pending: "Not shared",
@@ -84,6 +85,7 @@ const STATUS_LABEL: Record<string, string> = {
   resolved: "Resolved",
   needs_further_clarification: "Needs further clarification",
   withdrawn: "Withdrawn",
+  superseded: "Superseded by a later round",
 };
 
 const SOURCE_KIND_LABEL: Record<string, string> = {
@@ -381,6 +383,9 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
             versions: state.brief_versions,
             current: state.current_brief,
             pending: state.pending_brief,
+            readiness: state.brief_readiness ?? null,
+            clarification: state.clarification ?? null,
+            revalidating,
             onChanged: async () => {
               await refresh();
             },
@@ -579,9 +584,15 @@ export function ProjectPage({ projectId, view, navigate, onNewRequest }: Props) 
       label: "Open brief editor",
       onClick: () => navigate(`/projects/${projectId}/brief`),
     };
+  } else if (state.brief_readiness?.ready) {
+    nextAction = {
+      text: "All required decisions are resolved and no contradictions remain. Review the final brief and send it to your client.",
+      label: "Open brief editor",
+      onClick: () => navigate(`/projects/${projectId}/brief`),
+    };
   } else {
     nextAction = {
-      text: "All questions are resolved and no contradictions remain. Review the regenerated brief and send it to your client.",
+      text: state.brief_readiness?.detail || "Some decisions still need clarification. Review the brief and unresolved items before sending.",
       label: "Open brief editor",
       onClick: () => navigate(`/projects/${projectId}/brief`),
     };

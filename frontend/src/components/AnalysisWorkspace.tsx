@@ -69,7 +69,7 @@ export function AnalysisWorkspace({ result, onOpenBrief, onNewRequest, projectQu
   const otherWarnings = result.validation_warnings.filter((w) => w.severity !== "error");
 
   // Compact project context metrics — derived only from the current project state.
-  const openStatuses = new Set(["resolved", "withdrawn"]);
+  const openStatuses = new Set(["resolved", "withdrawn", "superseded"]);
   const hasProjectQuestions = Boolean(projectQuestions && projectQuestions.length > 0);
   const openQuestions = hasProjectQuestions
     ? projectQuestions!.filter((q) => !openStatuses.has(q.status)).length
@@ -617,6 +617,7 @@ const QUESTION_STATUS_LABEL: Record<string, string> = {
   resolved: "Resolved",
   needs_further_clarification: "Needs further clarification",
   withdrawn: "Withdrawn",
+  superseded: "Superseded by a later round",
 };
 
 const QUESTION_STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" | "neutral"> = {
@@ -627,6 +628,7 @@ const QUESTION_STATUS_TONE: Record<string, "teal" | "amber" | "brick" | "slate" 
   resolved: "teal",
   needs_further_clarification: "brick",
   withdrawn: "neutral",
+  superseded: "neutral",
 };
 
 const PRIORITY_ORDER: Array<"blocker" | "high" | "medium"> = ["blocker", "high", "medium"];
