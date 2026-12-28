@@ -76,7 +76,9 @@ check("client: progress updates as answers are typed", (await clientPage.getByTe
 const firstQuestionText = (await clientPage.locator('[data-testid="client-question-1"]').innerText()).toLowerCase();
 await clientPage.getByTestId("client-submit").click();
 await clientPage.waitForSelector('[data-testid="client-submitted"]', { timeout: 20000 });
-check("client: partial answers submitted with confirmation", (await clientPage.getByTestId("client-submitted").innerText()).includes("received"));
+const submittedText = await clientPage.getByTestId("client-submitted").innerText();
+check("client: partial answers submitted with confirmation", submittedText.includes("Your answers have been submitted successfully and shared with the freelancer."));
+check("client: locked notice shown after submission", submittedText.includes("Submitted answers are locked to preserve project history."));
 
 // ---------------- freelancer receives the answers automatically (no refresh) ----------------
 const liveNotice = await freePage.waitForSelector('[data-testid="live-update-notice"]', { timeout: 60000 }).catch(() => null);
